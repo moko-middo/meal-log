@@ -87,6 +87,10 @@ export function dayKind(state, date) {
 export const isWork = (state, date) => dayKind(state, date) === "work";
 export const hasBento = (state, date) => !!state.menu[date] && !state.menu[date].off;
 
+// 献立が登録されている月（"YYYY-MM"、古い順）
+export const menuMonths = (state) => [...new Set(Object.keys(state.menu).map((d) => d.slice(0, 7)))].sort();
+export const monthLabel = (ym) => `${Number(ym.slice(5))}月`;
+
 /* ---- 自動記録 ---- */
 export const getDay = (state, date) => (state.days[date] ??= { sets: {}, entries: [] });
 const dropAuto = (day, slot) => { day.entries = day.entries.filter((e) => e.auto !== slot); };

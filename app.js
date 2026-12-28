@@ -76,7 +76,10 @@ function render() {
   renderTop(L.totals(day.entries));
   let h = "";
   if (backupDue()) h += `<div class="note"><span>1週間以上バックアップしていません。</span><div class="row"><button type="button" class="btn main" data-act="backup">ドライブに保存</button><button type="button" class="btn" data-act="backup-later">あとで</button></div></div>`;
-  if (started && work && !state.menu[date] && !day.sets.l) h += `<div class="note"><span>この日の弁当の献立がありません。献立を追加してください。追加すると自動で入ります。</span><button type="button" class="btn" data-act="pick-file">献立ファイルを選ぶ</button></div>`;
+  const ym = date.slice(0, 7), months = L.menuMonths(state);
+  if (started && !months.includes(ym)) {
+    if (meta.menuLaterOn !== today()) h += `<div class="note"><strong>${L.monthLabel(ym)}の弁当の献立を登録してください</strong><span>献立PDFを一度登録すると、載っている月の分は毎日自動で入ります。登録が遅れても、過ぎた日の分はあとから入ります。</span><div class="row"><button type="button" class="btn main" data-act="pick-file">献立PDFを選ぶ</button><button type="button" class="btn" data-act="menu-later">あとで</button></div></div>`;
+  } else if (started && work && !state.menu[date] && !day.sets.l) h += `<div class="note"><span>この日の弁当は、登録した献立に載っていません。食べた場合は「話して記録」などで入れてください。</span></div>`;
   for (const m of L.MEALS) {
     const list = day.entries.filter((e) => e.meal === m.k);
     let chips = "";
@@ -283,11 +286,11 @@ function saveProtein() {
 
 /* ---------- 設定 ---------- */
 function settingsSheet() {
-  const dates = Object.keys(state.menu).sort(), last = dates.at(-1);
+  const months = L.menuMonths(state).slice(-3).map(L.monthLabel).join("・");
   openSheet("設定", `
     <h3>会社弁当の献立</h3>
-    <p>${last ? `${md(last)}の分まで入っています。` : "まだ入っていません。"}献立PDFを開いて「共有」からこのアプリを選ぶか、下から選んでください。</p>
-    <button type="button" class="btn" data-act="pick-file">献立ファイルを選ぶ</button>
+    <p>${months ? `登録済み：${months}。` : "まだ登録していません。"}登録した月は毎日自動で入ります。次の登録が必要な月になったら、最初の画面でお知らせします。</p>
+    <button type="button" class="btn" data-act="pick-file">献立PDFを選ぶ</button>
     <h3>バックアップ</h3>
     <p>${meta.backupAt ? `最後の保存：${new Date(meta.backupAt).toLocaleString("ja-JP", { dateStyle: "medium", timeStyle: "short" })}` : "まだ保存していません。"}　共有メニューで「ドライブ」を選んでください。</p>
     <div class="row"><button type="button" class="btn main" data-act="backup">ドライブに保存</button><button type="button" class="btn" data-act="pick-file">ファイルから復元</button></div>
@@ -368,7 +371,7 @@ function saveMenu() {
     days[d] = { ...m, ...n };
   });
   const rice = ctx.rice;
-  commit(() => L.applyMenu(state, days, rice, today()), `${Object.keys(days).length}日分の献立を保存しました`);
+  commit(() => L.applyMenu(state, days, rice, today()), `${[...new Set(Object.keys(days).map((d) => L.monthLabel(d.slice(0, 7))))].join("・")}の献立を登録しました`);
   closeSheet();
 }
 
@@ -423,6 +426,7 @@ const ACT = {
   key: () => keySheet(), "key-save": (_, b) => saveKey(b),
   "key-delete": async () => { cfg = null; await save("cfg", undefined); closeSheet(); toast("キーを消しました"); },
   "pick-file": () => $("file").click(),
+  "menu-later": async () => { meta.menuLaterOn = today(); render(); await save("meta", meta); },
   "menu-save": saveMenu,
   restore: () => { const s = ctx.restore; commit(() => { state = s; L.fillUpTo(state, today()); }, "復元しました"); closeSheet(); },
   backup, "backup-later": async () => { meta.laterOn = today(); render(); await save("meta", meta); },

@@ -77,6 +77,10 @@ test("献立の年と曜日、読み違いの検出", () => {
   assert.deepEqual(rows.map((r) => [r.date, r.warn]), [["2027-01-04", ""], ["2027-01-06", ""], ["2027-01-07", "カロリーと成分が合いません"], ["2027-01-08", "曜日が合いません"]]);
   assert.equal(rice.e, 298);
 });
+test("登録済みの月", () => {
+  const s = fresh({ "2027-01-06": M(), "2026-12-28": M(), "2027-01-04": { off: true } });
+  assert.deepEqual(L.menuMonths(s).map(L.monthLabel), ["12月", "1月"]);
+});
 test("AIの答えを整える", () => {
   const [a, b] = L.itemsFromAI({ items: [{ name: "親子丼", amount: "1杯", meal: "l", kcal: 700, protein: 30, fat: 18, carbs: 100, fiber: 2, salt: 3 }, { name: "謎", kcal: -5, meal: "zz", carbs: "x" }, { name: "" }] }, "d");
   assert.equal(a.name, "親子丼 1杯"); assert.equal(a.nut.s, 98); assert.equal(b.meal, "d"); assert.equal(b.nut.e, 0);
