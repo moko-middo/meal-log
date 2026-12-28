@@ -13,10 +13,16 @@
 <body>
 <header id="top"></header>
 <main id="main"><p class="empty">読み込んでいます…</p></main>
-<div class="dock">
+<div class="bottom">
+<div class="dock" id="dock">
   <button class="btn main" data-act="add-ai" type="button">話して記録</button>
   <button class="btn" data-act="add-history" type="button">履歴から</button>
   <button class="btn" data-act="add-manual" type="button">手入力</button>
+</div>
+<nav class="tabs" aria-label="画面の切り替え">
+  <button type="button" data-act="tab-day" id="tabDay">記録</button>
+  <button type="button" data-act="tab-result" id="tabResult">結果</button>
+</nav>
 </div>
 <dialog id="sheet" aria-labelledby="sheetTitle"><form method="dialog" class="sheet-head"><h2 id="sheetTitle"></h2><button class="x" aria-label="閉じる">閉じる</button></form><div id="sheetBody"></div></dialog>
 <div id="toast" role="status" aria-live="polite"></div>

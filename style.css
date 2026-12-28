@@ -15,12 +15,14 @@
   --soft: light-dark(#f6f3ee, #24221f);
   --over: light-dark(#a3573f, #dca08c);
   --over-soft: light-dark(#f5e6df, #43302a);
+  --mark: light-dark(#6f9580, #7d9c88);
+  --mark-over: light-dark(#c07d65, #c98a74);
   --over-bar: light-dark(#d3a08d, #a8705d);
 }
 * { box-sizing: border-box; min-width: 0; }
 html, body { margin: 0; }
-html { scroll-padding-bottom: 160px; }
-body { background: var(--bg); color: var(--ink); font: 16px/1.5 "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", system-ui, sans-serif; overflow-x: clip; padding-bottom: calc(160px + env(safe-area-inset-bottom)); -webkit-tap-highlight-color: transparent; }
+html { scroll-padding-bottom: 200px; }
+body { background: var(--bg); color: var(--ink); font: 16px/1.5 "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", system-ui, sans-serif; overflow-x: clip; padding-bottom: calc(200px + env(safe-area-inset-bottom)); -webkit-tap-highlight-color: transparent; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--main); outline-offset: 2px; }
@@ -65,13 +67,40 @@ header { background: var(--top); color: var(--top-ink); padding-top: env(safe-ar
 .off { margin-top: 24px; }
 
 /* 下のボタン */
-.dock { position: fixed; inset: auto 0 0; background: var(--bg); border-top: 1px solid var(--line); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); display: flex; gap: 8px; justify-content: center; }
+.bottom { position: fixed; inset: auto 0 0; background: var(--bg); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+.dock[hidden] { display: none; }
+.dock { padding: 10px 16px 6px; display: flex; gap: 8px; justify-content: center; }
 .dock .btn { flex: 1; max-width: 180px; } .dock .main { flex: 1.5; max-width: 264px; }
 .btn { min-height: 48px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--bg); padding: 8px 14px; font-weight: 600; }
 .btn.main { background: var(--main); color: var(--on-main); border-color: var(--main); }
 .btn.danger { color: var(--over); }
 .btn:disabled { opacity: .5; }
 .btn.wide { width: 100%; }
+
+.tabs { display: flex; justify-content: center; }
+.tabs button { flex: 1; max-width: 220px; min-height: 48px; background: none; border: 0; color: var(--muted); font-weight: 500; }
+.tabs button[aria-current=page] { color: var(--pick-ink); font-weight: 700; box-shadow: inset 0 -3px 0 var(--main); }
+
+/* 結果 */
+.res { padding-top: 24px; }
+.res h2 { font-size: 17px; font-weight: 600; }
+.res > p { color: var(--muted); font-size: 14px; }
+.chart { position: relative; height: 180px; margin-top: 26px; display: flex; gap: 2px; border-bottom: 1px solid var(--muted); }
+.chart button { flex: 1; background: none; border: 0; padding: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border-radius: 6px 6px 0 0; }
+.chart button[aria-pressed=true] { background: var(--soft); }
+.chart i { display: block; flex: none; width: 70%; max-width: 30px; border-radius: 4px 4px 0 0; background: var(--mark); }
+.chart i.o { background: var(--mark-over); }
+.chart span { flex: none; position: relative; z-index: 1; background: var(--bg); border-radius: 4px; padding-inline: 2px; line-height: 1.3; margin-bottom: 2px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.goal { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--muted); pointer-events: none; }
+.axis { display: flex; gap: 2px; font-size: 12px; color: var(--muted); padding-top: 4px; } .axis.m span:last-child { display: flex; justify-content: flex-end; } .axis span { flex: 1; text-align: center; white-space: nowrap; overflow: visible; }
+.sel { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding-top: 8px; font-variant-numeric: tabular-nums; }
+.cmp { display: grid; grid-template-columns: 6em minmax(0, 1fr) 8.5em; gap: 8px 10px; align-items: center; padding-top: 12px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.cmp .num { text-align: right; } .cmp small { color: var(--muted); font-size: 13px; }
+.meter { position: relative; height: 10px; border-radius: 5px; background: var(--track); }
+.meter i { display: block; height: 100%; border-radius: 5px; background: var(--mark); } .meter i.o { background: var(--mark-over); }
+.meter u { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
+.tablewrap { overflow-x: auto; } table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; } th, td { padding: 6px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); } th:first-child, td:first-child { text-align: left; }
+summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--muted); }
 
 /* シート */
 dialog { border: 0; padding: 0 16px; margin: auto auto 0; width: 100%; max-width: 640px; max-height: 92dvh; border-radius: 20px 20px 0 0; background: var(--bg); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
@@ -102,7 +131,7 @@ textarea { min-height: 110px; resize: vertical; }
 ol { margin: 0; padding-left: 22px; font-size: 15px; } a { color: inherit; }
 .listening { background: var(--over-soft) !important; color: var(--over) !important; border-color: var(--over-soft) !important; }
 
-#toast { position: fixed; left: 16px; right: 16px; bottom: calc(92px + env(safe-area-inset-bottom)); margin: auto; max-width: 480px; background: light-dark(#5a564e, #3b3833); color: #fdfcfa; border-radius: 14px; padding: 6px 8px 6px 16px; display: none; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; }
+#toast { position: fixed; left: 16px; right: 16px; bottom: calc(126px + env(safe-area-inset-bottom)); margin: auto; max-width: 480px; background: light-dark(#5a564e, #3b3833); color: #fdfcfa; border-radius: 14px; padding: 6px 8px 6px 16px; display: none; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; }
 #toast.on { display: flex; }
 #toast button { background: none; border: 0; min-height: 44px; font-weight: 700; padding-inline: 10px; text-decoration: underline; white-space: nowrap; }
 @media (max-width: 380px) { .kcal strong { font-size: 40px; } .grid { gap: 12px 8px; } .grid .v { font-size: 16px; } .grid small { font-size: 11px; } }

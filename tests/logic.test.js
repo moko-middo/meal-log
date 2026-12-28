@@ -77,6 +77,21 @@ test("献立の年と曜日、読み違いの検出", () => {
   assert.deepEqual(rows.map((r) => [r.date, r.warn]), [["2027-01-04", ""], ["2027-01-06", ""], ["2027-01-07", "カロリーと成分が合いません"], ["2027-01-08", "曜日が合いません"]]);
   assert.equal(rice.e, 298);
 });
+test("結果は提出した日だけで平均する", () => {
+  const s = fresh({}, "2026-12-26"); L.fillUpTo(s, T);
+  L.setDone(s, "2026-12-26", true); L.setDone(s, T, true);
+  const r = L.summarize(s, T, 7);
+  assert.equal(r.days.length, 7); assert.equal(r.days[0].date, "2026-12-22"); assert.equal(r.count, 2);
+  near(r.avg.e, (246 + 366) / 2); assert.equal(r.days[5].t, null);
+  L.setDone(s, T, false); assert.equal(L.summarize(s, T, 7).count, 1);
+  assert.equal(L.summarize(L.initialState(T), T, 7).avg, null);
+  const g = L.pfc(s.goals); near(g.p, 20, 0.1); near(g.f, 30, 0.1); near(g.c, 50, 0.1);
+});
+test("昼を自分で記録した日に、弁当を重ねない", () => {
+  const s = fresh({}); L.fillUpTo(s, T); L.addEntry(s, T, { meal: "l", name: "うどん", nut: { e: 400 } });
+  L.applyMenu(s, { [T]: M() }, null, T); assert.equal(autos(s, T), "bbbbp");
+  L.chooseBento(s, T, true); assert.equal(s.days[T].sets.l, "bento");
+});
 test("登録済みの月", () => {
   const s = fresh({ "2027-01-06": M(), "2026-12-28": M(), "2027-01-04": { off: true } });
   assert.deepEqual(L.menuMonths(s).map(L.monthLabel), ["12月", "1月"]);

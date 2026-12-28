@@ -112,7 +112,8 @@ function addBento(state, date, day) {
 }
 
 // まだ決まっていない枠だけを埋める。消した・変えた枠は sets に残るので戻らない
-export function fillDay(state, date) {
+// 昼を自分で記録してある日に、あとから弁当を重ねない（force は「出勤日にする」用）
+export function fillDay(state, date, force = false) {
   const day = getDay(state, date);
   if (!day.sets.b) {
     const set = state.breakfasts.find((x) => x.id === state.current.b) || state.breakfasts[0];
@@ -121,7 +122,7 @@ export function fillDay(state, date) {
   }
   if (isWork(state, date)) {
     if (!day.sets.p) addProtein(state, day, state.current.p);
-    if (!day.sets.l && hasBento(state, date)) addBento(state, date, day);
+    if (!day.sets.l && hasBento(state, date) && (force || !day.entries.some((e) => e.meal === "l"))) addBento(state, date, day);
   }
 }
 export function fillUpTo(state, today) {
@@ -163,7 +164,7 @@ export function setOff(state, date, off) {
   const day = getDay(state, date);
   day.off = off;
   for (const s of ["p", "l"]) { dropAuto(day, s); delete day.sets[s]; }
-  if (!off) fillDay(state, date);
+  if (!off) fillDay(state, date, true);
 }
 export function removeEntry(state, date, id) {
   const day = getDay(state, date);
@@ -171,6 +172,28 @@ export function removeEntry(state, date, id) {
   if (!en) return;
   day.entries = day.entries.filter((e) => e !== en);
   if (en.auto && !day.entries.some((e) => e.auto === en.auto)) day.sets[en.auto] = "none";
+}
+
+/* ---- 提出と結果 ---- */
+export function setDone(state, date, done) {
+  const day = getDay(state, date);
+  if (done) day.done = Date.now(); else delete day.done;
+}
+export const isDone = (state, date) => !!state.days[date]?.done;
+// たんぱく質・脂質・炭水化物がカロリーに占める割合（%）
+export function pfc(t) {
+  const v = { p: t.p * 4, f: t.f * 9, c: t.c * 4 }, sum = v.p + v.f + v.c;
+  return sum ? { p: (v.p / sum) * 100, f: (v.f / sum) * 100, c: (v.c / sum) * 100 } : null;
+}
+// end までの n 日間。平均は提出した日だけで出す
+export function summarize(state, end, n) {
+  const days = Array.from({ length: n }, (_, i) => {
+    const date = addDays(end, i - n + 1), done = isDone(state, date);
+    return { date, done, t: done ? totals(state.days[date].entries) : null };
+  });
+  const got = days.filter((d) => d.done);
+  const avg = got.length ? Object.fromEntries(NUTS.map(({ k }) => [k, got.reduce((s, d) => s + d.t[k], 0) / got.length])) : null;
+  return { days, count: got.length, avg };
 }
 
 /* ---- 記録と履歴 ---- */
