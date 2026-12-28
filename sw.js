@@ -1,5 +1,5 @@
 // オフライン用（ネット優先）と、ほかのアプリからの「共有」の受け取り
-const CACHE = "meal-log-v1", SHARE = "meal-log-share";
+const CACHE = "meal-log-v2", SHARE = "meal-log-share";
 const FILES = ["./", "index.html", "style.css", "app.js", "logic.js", "holidays.js", "store.js", "ai.js", "manifest.json", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => e.waitUntil(
