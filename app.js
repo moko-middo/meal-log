@@ -11,7 +11,6 @@ const mealLabel = (k) => L.MEALS.find((m) => m.k === k).label;
 
 let state, cfg = null, meta = {}, date = today(), lastToday = today();
 let ctx = {};          // 開いているシートの作業用データ
-let pendingPdf = null; // キー設定を待っている献立PDF
 const tabs = "BroadcastChannel" in window ? new BroadcastChannel("meal-log") : null;
 
 /* ---------- 保存 ---------- */
@@ -78,7 +77,7 @@ function render() {
   if (backupDue()) h += `<div class="note"><span>1週間以上バックアップしていません。</span><div class="row"><button type="button" class="btn main" data-act="backup">ドライブに保存</button><button type="button" class="btn" data-act="backup-later">あとで</button></div></div>`;
   const ym = date.slice(0, 7), months = L.menuMonths(state);
   if (started && !months.includes(ym)) {
-    if (meta.menuLaterOn !== today()) h += `<div class="note"><strong>${L.monthLabel(ym)}の弁当の献立を登録してください</strong><span>献立PDFを一度登録すると、載っている月の分は毎日自動で入ります。登録が遅れても、過ぎた日の分はあとから入ります。</span><div class="row"><button type="button" class="btn main" data-act="pick-file">献立PDFを選ぶ</button><button type="button" class="btn" data-act="menu-later">あとで</button></div></div>`;
+    if (meta.menuLaterOn !== today()) h += `<div class="note"><strong>${L.monthLabel(ym)}の弁当の献立を登録してください</strong><span>献立PDFを一度登録すると、載っている月の分は毎日自動で入ります。登録が遅れても、過ぎた日の分はあとから入ります。${cfg ? "" : "初回だけ、読み取りに使うAIのキーの設定があります。"}</span><div class="row"><button type="button" class="btn main" data-act="pick-file">献立PDFを選ぶ</button><button type="button" class="btn" data-act="menu-later">あとで</button></div></div>`;
   } else if (started && work && !state.menu[date] && !day.sets.l) h += `<div class="note"><span>この日の弁当は、登録した献立に載っていません。食べた場合は「話して記録」などで入れてください。</span></div>`;
   for (const m of L.MEALS) {
     const list = day.entries.filter((e) => e.meal === m.k);
@@ -293,7 +292,7 @@ function settingsSheet() {
     <button type="button" class="btn" data-act="pick-file">献立PDFを選ぶ</button>
     <h3>バックアップ</h3>
     <p>${meta.backupAt ? `最後の保存：${new Date(meta.backupAt).toLocaleString("ja-JP", { dateStyle: "medium", timeStyle: "short" })}` : "まだ保存していません。"}　共有メニューで「ドライブ」を選んでください。</p>
-    <div class="row"><button type="button" class="btn main" data-act="backup">ドライブに保存</button><button type="button" class="btn" data-act="pick-file">ファイルから復元</button></div>
+    <div class="row"><button type="button" class="btn main" data-act="backup">ドライブに保存</button><button type="button" class="btn" data-act="pick-backup">ファイルから復元</button></div>
     <h3>AI（Gemini）</h3>
     <p>${cfg ? `設定済みです。使うモデル：${esc(cfg.models[0])}` : "話して記録、献立PDFの読み取りに使います。"}</p>
     <button type="button" class="btn" data-act="key">${cfg ? "キーを変える・消す" : "キーを設定する"}</button>
@@ -327,7 +326,8 @@ async function saveKey(btn) {
     await save("cfg", cfg);
     closeSheet();
     toast("AIを使えるようになりました");
-    if (pendingPdf) { const f = pendingPdf; pendingPdf = null; await handleFile(f); }
+    const f = await load("pendingPdf"); // キー設定の前に選んだ献立PDF
+    if (f) { await save("pendingPdf", undefined); await handleFile(f); }
   } finally { if (btn.isConnected) { btn.disabled = false; btn.textContent = "確認して保存"; } }
 }
 
@@ -345,7 +345,12 @@ async function handleFile(file) {
   } catch (e) { openSheet("読み込めませんでした", ""); showErr(e.message); }
 }
 async function readPdf(file) {
-  if (!cfg) { pendingPdf = file; keySheet("献立PDFを読み取るには、AIのキーが必要です。設定すると、続けて読み取ります。"); return; }
+  if (!cfg) {
+    // キーを取りに行く間にアプリが閉じられてもいいように、端末に残しておく
+    await save("pendingPdf", new Blob([await file.arrayBuffer()], { type: "application/pdf" }));
+    keySheet("献立PDFを読み取るには、AIのキーが必要です。設定すると、選んだPDFを続けて読み取ります。");
+    return;
+  }
   openSheet("献立を読み取っています", `<p>1〜2分かかることがあります。この画面のまま待ってください。</p>`);
   const my = ctx;
   const b64 = await new Promise((ok, ng) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1]); r.onerror = () => ng(new Error("ファイルを開けませんでした。")); r.readAsDataURL(file); });
@@ -398,6 +403,8 @@ async function backup() {
 
 /* ---------- 操作 ---------- */
 const find = (id) => state.days[date]?.entries.find((e) => e.id === id);
+let picking = false; // ファイルを選んでいる間は、更新による読み直しをしない
+const pick = (id) => { picking = true; $(id).click(); };
 const go = (d) => { date = d; render(); window.scrollTo(0, 0); };
 const ACT = {
   prev: () => go(L.addDays(date, -1)),
@@ -425,7 +432,7 @@ const ACT = {
   "settings-save": saveSettings,
   key: () => keySheet(), "key-save": (_, b) => saveKey(b),
   "key-delete": async () => { cfg = null; await save("cfg", undefined); closeSheet(); toast("キーを消しました"); },
-  "pick-file": () => $("file").click(),
+  "pick-file": () => pick("file"), "pick-backup": () => pick("restoreFile"),
   "menu-later": async () => { meta.menuLaterOn = today(); render(); await save("meta", meta); },
   "menu-save": saveMenu,
   restore: () => { const s = ctx.restore; commit(() => { state = s; L.fillUpTo(state, today()); }, "復元しました"); closeSheet(); },
@@ -439,8 +446,20 @@ document.addEventListener("click", async (e) => {
 sheet.addEventListener("input", (e) => {
   if (e.target.id === "en-r") for (const c of sheet.querySelectorAll('[data-act="ratio"]')) c.setAttribute("aria-pressed", c.dataset.id === e.target.value.trim());
 });
-$("file").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) handleFile(f); });
-document.addEventListener("visibilitychange", () => { if (!document.hidden && state && !sheet.open) queue.then(reload); });
+for (const id of ["file", "restoreFile"]) {
+  $(id).addEventListener("change", async (e) => { const f = e.target.files[0]; if (f) await handleFile(f); e.target.value = ""; picking = false; });
+  $(id).addEventListener("cancel", () => { picking = false; });
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !state) return;
+  if (!sheet.open) queue.then(reload);
+  if (!picking) navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});
+});
+// 新しい版が届いたら、操作の邪魔にならないときに読み直す
+let newVersion = false;
+const applyUpdate = () => { if (newVersion && !sheet.open && !picking) queue.then(() => location.reload()); };
+if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener("controllerchange", () => { newVersion = true; applyUpdate(); });
+sheet.addEventListener("close", applyUpdate);
 tabs?.addEventListener("message", () => { if (!sheet.open) reload(); });
 
 /* ---------- 起動 ---------- */

@@ -20,7 +20,8 @@
 </div>
 <dialog id="sheet" aria-labelledby="sheetTitle"><form method="dialog" class="sheet-head"><h2 id="sheetTitle"></h2><button class="x" aria-label="閉じる">閉じる</button></form><div id="sheetBody"></div></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
-<input type="file" id="file" hidden>
+<input type="file" id="file" accept="application/pdf,.pdf" hidden>
+<input type="file" id="restoreFile" accept="text/plain,application/json,.txt,.json" hidden>
 <noscript>このアプリには JavaScript が必要です。</noscript>
 <script type="module" src="app.js"></script>
 </body>
