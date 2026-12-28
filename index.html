@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="theme-color" content="#ffc933">
+<title>食べたもの</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top"></header>
+<main id="main"><p class="empty">読み込んでいます…</p></main>
+<div class="dock">
+  <button class="btn main" data-act="add-ai" type="button">話して記録</button>
+  <button class="btn" data-act="add-history" type="button">履歴から</button>
+  <button class="btn" data-act="add-manual" type="button">手入力</button>
+</div>
+<dialog id="sheet" aria-labelledby="sheetTitle"><form method="dialog" class="sheet-head"><h2 id="sheetTitle"></h2><button class="x" aria-label="閉じる">閉じる</button></form><div id="sheetBody"></div></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="file" hidden>
+<noscript>このアプリには JavaScript が必要です。</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>

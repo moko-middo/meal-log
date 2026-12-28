@@ -1,0 +1,460 @@
+import * as L from "./logic.js";
+import { load, save } from "./store.js";
+import * as AI from "./ai.js";
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const WD = "日月火水木金土";
+const today = () => L.ymd(new Date());
+const md = (s) => { const d = L.toDate(s); return `${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）`; };
+const mealLabel = (k) => L.MEALS.find((m) => m.k === k).label;
+
+let state, cfg = null, meta = {}, date = today(), lastToday = today();
+let ctx = {};          // 開いているシートの作業用データ
+let pendingPdf = null; // キー設定を待っている献立PDF
+const tabs = "BroadcastChannel" in window ? new BroadcastChannel("meal-log") : null;
+
+/* ---------- 保存 ---------- */
+let queue = Promise.resolve();
+function persist() {
+  const snap = L.clone(state);
+  queue = queue.then(() => save("state", snap)).then(() => tabs?.postMessage("saved"))
+    .catch(() => toast("保存できませんでした。端末の空き容量を確認してください。"));
+  return queue;
+}
+function commit(fn, msg) {
+  const before = L.clone(state);
+  fn();
+  persist(); render();
+  if (msg) toast(msg, "元に戻す", () => { state = before; persist(); render(); });
+}
+async function reload() {
+  const s = await load("state").catch(() => null);
+  if (s) { state = s; refresh(); }
+}
+// 日付が変わっていたら今日へ。足りない日を埋める
+function refresh() {
+  const t = today();
+  if (t !== lastToday) { if (date === lastToday) date = t; lastToday = t; }
+  const before = JSON.stringify(state.days);
+  L.fillUpTo(state, t);
+  if (JSON.stringify(state.days) !== before) persist();
+  render();
+}
+
+/* ---------- メイン画面 ---------- */
+const KIND = { off: "休み", menuoff: "会社休み", weekend: "", holiday: "祝日", work: "" };
+const chip = (act, id, label, on) => `<button type="button" class="chip" data-act="${act}" data-id="${esc(id)}" aria-pressed="${on}">${esc(label)}</button>`;
+const pct = (v, g) => (g > 0 ? Math.min(100, (v / g) * 100) : 0);
+const isOver = (n, v, g) => !n.reach && g > 0 && Number(L.fmt(n.k, v)) > Number(L.fmt(n.k, g));
+
+function renderTop(t) {
+  const g = state.goals, kind = KIND[L.dayKind(state, date)], over = isOver(L.NUTS[0], t.e, g.e);
+  const diff = Math.abs(Math.round(g.e) - Math.round(t.e));
+  $("top").innerHTML = `<div class="wrap">
+    <div class="nav">
+      <button type="button" data-act="prev" aria-label="前の日"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button type="button" class="date" data-act="today">${date === today() ? "今日 " : ""}${md(date)}${kind ? ` ${kind}` : ""}</button>
+      <button type="button" data-act="next" aria-label="次の日" ${date >= today() ? "disabled" : ""}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+      <button type="button" data-act="settings">設定</button>
+    </div>
+    <div class="kcal"><strong>${L.fmt("e", t.e)}</strong><span>/ ${L.fmt("e", g.e)} kcal</span><span class="left">${over ? `<span class="pill">${diff} オーバー</span>` : `あと ${diff}`}</span></div>
+    <div class="${over ? "over" : ""}"><div class="bar big"><i style="width:${pct(t.e, g.e)}%"></i></div></div>
+    <div class="grid">${L.NUTS.slice(1).map((n) => {
+      const o = isOver(n, t[n.k], g[n.k]);
+      return `<div class="${o ? "over" : ""}"><div class="t">${n.label}${o ? ' <span class="pill">超過</span>' : ""}</div><div class="v">${L.fmt(n.k, t[n.k])}<small> / ${L.fmt(n.k, g[n.k])}g</small></div><div class="bar"><i style="width:${pct(t[n.k], g[n.k])}%"></i></div></div>`;
+    }).join("")}</div></div>`;
+}
+function itemRow(en) {
+  const v = L.scaled(en);
+  const sub = [en.r !== 1 && `${Math.round(en.r * 100)}%`, en.note, `P ${L.fmt("p", v.p)}　F ${L.fmt("f", v.f)}　C ${L.fmt("c", v.c)}　塩 ${L.fmt("n", v.n)}`, en.part && "糖質・食物繊維は推定"].filter(Boolean);
+  return `<button type="button" class="item" data-act="edit" data-id="${esc(en.id)}"><span class="n">${esc(en.name)}${en.est ? ' <span class="est">推定</span>' : ""}${sub.map((s) => `<small>${esc(s)}</small>`).join("")}</span><span class="k">${L.fmt("e", v.e)} kcal</span></button>`;
+}
+function render() {
+  const day = state.days[date] || { sets: {}, entries: [] };
+  const work = L.isWork(state, date), started = date >= state.start;
+  renderTop(L.totals(day.entries));
+  let h = "";
+  if (backupDue()) h += `<div class="note"><span>1週間以上バックアップしていません。</span><div class="row"><button type="button" class="btn main" data-act="backup">ドライブに保存</button><button type="button" class="btn" data-act="backup-later">あとで</button></div></div>`;
+  if (started && work && !state.menu[date] && !day.sets.l) h += `<div class="note"><span>この日の弁当の献立がありません。献立を追加してください。追加すると自動で入ります。</span><button type="button" class="btn" data-act="pick-file">献立ファイルを選ぶ</button></div>`;
+  for (const m of L.MEALS) {
+    const list = day.entries.filter((e) => e.meal === m.k);
+    let chips = "";
+    if (m.k === "b") chips = state.breakfasts.map((s) => chip("breakfast", s.id, s.name, day.sets.b === s.id)).join("") + chip("breakfast", "none", "なし", !day.sets.b || day.sets.b === "none");
+    if (m.k === "s") chips = state.proteins.map((p) => chip("protein", p.id, p.name, day.sets.p === p.id)).join("") + chip("protein", "none", "プロテインなし", !day.sets.p || day.sets.p === "none") + `<button type="button" class="chip" data-act="protein-new">＋味を追加</button>`;
+    if (m.k === "l" && L.hasBento(state, date)) chips = chip("bento", "on", "会社弁当", day.sets.l === "bento") + chip("bento", "off", "弁当なし", day.sets.l !== "bento");
+    h += `<section class="meal"><h2>${m.label}<span>${L.fmt("e", L.totals(list).e)} kcal</span></h2>${chips ? `<div class="chips">${chips}</div>` : ""}${list.map(itemRow).join("") || (chips ? "" : '<p class="empty">まだ記録がありません</p>')}</section>`;
+  }
+  if (started) h += `<div class="off"><button type="button" class="btn wide" data-act="${work ? "off" : "on"}">${work ? `${date === today() ? "今日" : "この日"}は休み（プロテインと弁当を消す）` : "出勤日にする（プロテインと弁当を入れる）"}</button></div>`;
+  $("main").innerHTML = h;
+}
+
+/* ---------- トースト・シート ---------- */
+let toastTimer;
+function toast(msg, action, fn) {
+  const t = $("toast");
+  t.textContent = "";
+  t.append(Object.assign(document.createElement("span"), { textContent: msg }));
+  if (action) { const b = Object.assign(document.createElement("button"), { type: "button", textContent: action }); b.onclick = () => { t.classList.remove("on"); fn(); }; t.append(b); }
+  t.classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("on"), action ? 7000 : 4500);
+}
+const sheet = $("sheet");
+function openSheet(title, html, c = {}) {
+  stopVoice();
+  ctx = c;
+  $("sheetTitle").textContent = title;
+  $("sheetBody").innerHTML = html;
+  if (!sheet.open) sheet.showModal();
+  sheet.scrollTop = 0;
+}
+const closeSheet = () => sheet.close();
+// close は遅れて届くので、続けて別のシートを開いていたら何もしない
+sheet.addEventListener("close", () => { if (sheet.open) return; stopVoice(); ctx = {}; });
+sheet.addEventListener("click", (e) => { if (e.target === sheet) closeSheet(); });
+function showErr(msg) {
+  let p = $("sheetErr");
+  if (!p) { p = Object.assign(document.createElement("p"), { id: "sheetErr", className: "err" }); p.setAttribute("role", "alert"); $("sheetBody").append(p); }
+  p.textContent = msg;
+  p.scrollIntoView({ block: "nearest" });
+}
+
+/* ---------- 入力欄 ---------- */
+const mealSelect = (id, v) => `<label>食事<select id="${id}">${L.MEALS.map((m) => `<option value="${m.k}" ${m.k === v ? "selected" : ""}>${m.label}</option>`).join("")}</select></label>`;
+const show = (v) => (v == null ? "" : String(Math.round(v * 100) / 100));
+const fields = (pre, n = {}) => `<div class="fields">${L.NUTS.map((x) => `<label>${x.label}（${x.unit}）<input id="${pre}-${x.k}" inputmode="decimal" autocomplete="off" value="${esc(show(n[x.k]))}"></label>`).join("")}</div>`;
+// 数字を読む。空なら null、数字でなければエラー
+function readNum(id, label) {
+  const s = $(id).value.normalize("NFKC").replace(/,/g, "").trim();
+  if (!s) return null;
+  const v = Number(s);
+  if (!Number.isFinite(v) || v < 0 || v > 10000) { $(id).focus(); throw new Error(`「${label}」は0以上の数字で入れてください。`); }
+  return v;
+}
+function readFields(pre) {
+  const n = {};
+  for (const x of L.NUTS) n[x.k] = readNum(`${pre}-${x.k}`, x.label);
+  if (n.e == null) { $(`${pre}-e`).focus(); throw new Error("カロリーを入れてください。"); }
+  if (n.c == null && (n.s != null || n.b != null)) n.c = (n.s || 0) + (n.b || 0);
+  if (n.s == null && n.c != null) n.s = Math.max(0, n.c - (n.b || 0));
+  for (const x of L.NUTS) n[x.k] ??= 0;
+  return n;
+}
+const readName = (id) => { const v = $(id).value.trim(); if (!v) { $(id).focus(); throw new Error("名前を入れてください。"); } return v.slice(0, 100); };
+const defaultMeal = () => (date === today() ? L.mealByHour(new Date().getHours()) : "d");
+
+/* ---------- 1品の追加・編集 ---------- */
+function entrySheet({ mode, en }) {
+  const auto = mode === "edit" && (en.auto === "b" || en.auto === "p");
+  openSheet(mode === "edit" ? "記録を直す" : `${md(date)}に記録`, `
+    <label>名前<input id="en-name" value="${esc(en.name)}" autocomplete="off"></label>
+    ${en.note ? `<p>${esc(en.note)}</p>` : ""}
+    ${mealSelect("en-meal", en.meal)}
+    <label>食べた量（%）<input id="en-r" inputmode="decimal" value="${esc(show((en.r ?? 1) * 100))}"></label>
+    <div class="chips" style="padding:0">${[25, 50, 75, 100, 150, 200].map((v) => chip("ratio", v, `${v}%`, Math.round((en.r ?? 1) * 100) === v)).join("")}</div>
+    <h3>100%のときの成分</h3>
+    ${fields("en", en.nut)}
+    ${auto ? `<label class="check"><input type="checkbox" id="en-default"> 次からもこの内容にする</label>` : ""}
+    <div class="sticky">${mode === "edit" ? '<button type="button" class="btn danger" data-act="entry-delete">削除</button>' : ""}<button type="button" class="btn main" data-act="entry-save">${mode === "edit" ? "保存" : "記録"}</button></div>`, { mode, en });
+}
+function saveEntry() {
+  const { mode, en } = ctx;
+  const name = readName("en-name"), meal = $("en-meal").value, pctv = readNum("en-r", "食べた量");
+  if (!pctv) throw new Error("食べた量を入れてください。");
+  const nut = readFields("en"), r = pctv / 100;
+  if (mode === "new") {
+    commit(() => L.addEntry(state, date, { meal, name, nut, r, est: !!en.est }), `${name} を記録しました`);
+  } else {
+    const asDefault = $("en-default")?.checked;
+    commit(() => {
+      const t = L.getDay(state, date).entries.find((x) => x.id === en.id);
+      if (!t) return;
+      if (JSON.stringify(t.nut) !== JSON.stringify(nut)) delete t.part;
+      Object.assign(t, { name, meal, nut, r, edited: true });
+      if (!t.auto && Object.hasOwn(state.foods, name)) state.foods[name].nut = { ...nut };
+      if (asDefault) {
+        const v = L.scaled(t);
+        if (t.auto === "b") for (const s of state.breakfasts) for (const it of s.items) if (it.k === t.k) Object.assign(it, { name, nut: { ...v } });
+        if (t.auto === "p") { const p = state.proteins.find((x) => x.id === state.days[date].sets.p); if (p) Object.assign(p, { name: name.replace(/^プロテイン\s*/, "") || p.name, nut: { ...v } }); }
+      }
+    }, "保存しました");
+  }
+  closeSheet();
+}
+
+/* ---------- 履歴 ---------- */
+function historySheet() {
+  openSheet("履歴から記録", `<label>さがす<input id="hq" type="search" autocomplete="off"></label><div id="hlist"></div>`);
+  const draw = () => {
+    const q = $("hq").value.normalize("NFKC").trim().toLowerCase();
+    const list = Object.entries(state.foods).filter(([n]) => n.normalize("NFKC").toLowerCase().includes(q)).sort((a, b) => b[1].last - a[1].last);
+    $("hlist").innerHTML = list.slice(0, 100).map(([n, f]) => `<div class="row" style="align-items:center;gap:0"><button type="button" class="item" data-act="history-pick" data-id="${esc(n)}"><span class="n">${esc(n)}${f.est ? ' <span class="est">推定</span>' : ""}</span><span class="k">${L.fmt("e", f.nut.e || 0)} kcal</span></button><button type="button" class="x" style="flex:none" data-act="history-delete" data-id="${esc(n)}" aria-label="${esc(n)}を履歴から消す">消す</button></div>`).join("")
+      || `<p class="empty">${q ? "見つかりませんでした。" : "一度記録したものが、ここに並びます。"}</p>`;
+  };
+  $("hq").addEventListener("input", draw);
+  ctx.draw = draw;
+  draw();
+}
+
+/* ---------- 話して記録 ---------- */
+let rec = null;
+function stopVoice() { const r = rec; rec = null; try { r?.abort(); } catch { /* 停止済み */ } }
+function voice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (rec) { rec.stop(); return; }
+  if (!SR) { $("say")?.focus(); showErr("このブラウザでは音声入力を使えません。キーボードのマイクで話してください。"); return; }
+  const btn = $("mic"), box = $("say"), base = box.value.trim() ? box.value.trim() + "、" : "";
+  const r = rec = new SR();
+  r.lang = "ja-JP"; r.interimResults = true; r.continuous = false;
+  r.onresult = (e) => {
+    if (rec !== r) return;
+    // Android では途中結果が積み重なって届くことがあるので、重なりをまとめる
+    let out = "";
+    for (const x of e.results) { const t = x[0].transcript; out = t.startsWith(out) ? t : out + t; }
+    box.value = base + out;
+  };
+  r.onerror = (e) => {
+    if (rec !== r || e.error === "aborted") return;
+    showErr(e.error === "not-allowed" ? "マイクが許可されていません。Chromeのサイト設定でマイクを許可するか、文字で入れてください。" : e.error === "no-speech" ? "声が聞き取れませんでした。もう一度押して話してください。" : "音声入力が使えませんでした。文字で入れてください。");
+  };
+  r.onend = () => { if (rec === r) rec = null; if (btn.isConnected) { btn.classList.remove("listening"); btn.textContent = "続けて話す"; } };
+  if ($("sheetErr")) $("sheetErr").textContent = "";
+  try { r.start(); btn.classList.add("listening"); btn.textContent = "聞いています（押すと終わり）"; } catch { rec = null; }
+}
+function aiSheet() {
+  if (!cfg) { keySheet("話して記録するには、AIのキーが必要です。"); return; }
+  openSheet(`${md(date)}に話して記録`, `
+    <label>食べたもの<textarea id="say" placeholder="例：昼に親子丼と味噌汁、おやつにバナナ1本"></textarea></label>
+    <button type="button" class="btn" id="mic" data-act="mic">話す</button>
+    <button type="button" class="btn main" data-act="estimate">成分を推定する</button>`);
+  voice();
+}
+// モデルの提供が終わっていたら、一覧を取り直して一度だけやり直す
+async function withModels(fn) {
+  try { return await fn(cfg); } catch (e) {
+    if (e.status !== 404) throw e;
+    cfg = { ...cfg, models: await AI.listModels(cfg.key), at: Date.now() };
+    await save("cfg", cfg);
+    return fn(cfg);
+  }
+}
+async function runEstimate(btn) {
+  const text = $("say").value.trim().slice(0, 1000), my = ctx, target = date;
+  if (!text) throw new Error("食べたものを話すか、入力してください。");
+  stopVoice();
+  btn.disabled = true; btn.textContent = "推定しています…";
+  try {
+    const items = L.itemsFromAI(await withModels((c) => AI.estimate(c, text)), defaultMeal());
+    if (ctx !== my) return;
+    if (!items.length) throw new Error("食べ物を読み取れませんでした。言い方を変えて試してください。");
+    draftSheet(items, target);
+  } finally { if (btn.isConnected) { btn.disabled = false; btn.textContent = "成分を推定する"; } }
+}
+function draftSheet(items, target) {
+  openSheet(`${md(target)}の推定結果`, `<p>AIの推定値です。違うところは直してから記録してください。</p>
+    ${items.map((it, i) => `<div class="draft" id="dr${i}"><label>名前<input id="d${i}-name" value="${esc(it.name)}"></label>${mealSelect(`d${i}-meal`, it.meal)}${fields(`d${i}`, it.nut)}<button type="button" class="btn danger" data-act="draft-remove" data-id="${i}">これは記録しない</button></div>`).join("")}
+    <div class="sticky"><button type="button" class="btn main" data-act="draft-save">記録する</button></div>`, { n: items.length, target });
+}
+function saveDraft() {
+  const out = [];
+  for (let i = 0; i < ctx.n; i++) if ($(`dr${i}`)) out.push({ name: readName(`d${i}-name`), meal: $(`d${i}-meal`).value, nut: readFields(`d${i}`), est: true });
+  if (!out.length) { closeSheet(); return; }
+  const target = ctx.target;
+  commit(() => out.forEach((o) => L.addEntry(state, target, o)), `${out.length}品を記録しました`);
+  closeSheet();
+}
+
+/* ---------- プロテインの味 ---------- */
+function proteinSheet(p) {
+  openSheet(p ? "プロテインを直す" : "プロテインの味を追加", `
+    <label>味の名前<input id="pr-name" value="${esc(p?.name)}" autocomplete="off"></label>
+    <p>袋の成分表示から、1食30g分の数字を入れてください。</p>${fields("pr", p?.nut)}
+    <div class="sticky">${p && state.proteins.length > 1 ? '<button type="button" class="btn danger" data-act="protein-delete">削除</button>' : ""}<button type="button" class="btn main" data-act="protein-save">${p ? "保存" : "追加して、この日に入れる"}</button></div>`, { p });
+}
+function saveProtein() {
+  const name = readName("pr-name"), nut = readFields("pr"), id = ctx.p?.id;
+  commit(() => {
+    if (id) Object.assign(state.proteins.find((x) => x.id === id), { name, nut });
+    else { const n = { id: L.uid(), name, nut }; state.proteins.push(n); L.chooseProtein(state, date, n.id, today()); }
+  }, id ? "保存しました。次の記録から使います" : `${name} を追加しました`);
+  closeSheet();
+}
+
+/* ---------- 設定 ---------- */
+function settingsSheet() {
+  const dates = Object.keys(state.menu).sort(), last = dates.at(-1);
+  openSheet("設定", `
+    <h3>会社弁当の献立</h3>
+    <p>${last ? `${md(last)}の分まで入っています。` : "まだ入っていません。"}献立PDFを開いて「共有」からこのアプリを選ぶか、下から選んでください。</p>
+    <button type="button" class="btn" data-act="pick-file">献立ファイルを選ぶ</button>
+    <h3>バックアップ</h3>
+    <p>${meta.backupAt ? `最後の保存：${new Date(meta.backupAt).toLocaleString("ja-JP", { dateStyle: "medium", timeStyle: "short" })}` : "まだ保存していません。"}　共有メニューで「ドライブ」を選んでください。</p>
+    <div class="row"><button type="button" class="btn main" data-act="backup">ドライブに保存</button><button type="button" class="btn" data-act="pick-file">ファイルから復元</button></div>
+    <h3>AI（Gemini）</h3>
+    <p>${cfg ? `設定済みです。使うモデル：${esc(cfg.models[0])}` : "話して記録、献立PDFの読み取りに使います。"}</p>
+    <button type="button" class="btn" data-act="key">${cfg ? "キーを変える・消す" : "キーを設定する"}</button>
+    <h3>プロテインの味</h3>
+    <div class="chips" style="padding:0">${state.proteins.map((p) => `<button type="button" class="chip" data-act="protein-edit" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join("")}</div>
+    <h3>1日の目標</h3>${fields("go", state.goals)}
+    <h3>弁当のご飯</h3><p>おかずに足す値です。食物繊維は推定です。</p>
+    <div class="fields">${[["e", "カロリー（kcal）"], ["p", "たんぱく質（g）"], ["f", "脂質（g）"], ["b", "食物繊維（g）"], ["n", "塩分（g）"]].map(([k, l]) => `<label>${l}<input id="ri-${k}" inputmode="decimal" value="${esc(show(state.rice[k]))}"></label>`).join("")}</div>
+    <div class="sticky"><button type="button" class="btn main" data-act="settings-save">目標とご飯を保存</button></div>`);
+}
+function saveSettings() {
+  const goals = readFields("go"), rice = {};
+  for (const k of ["e", "p", "f", "b", "n"]) rice[k] = readNum(`ri-${k}`, "弁当のご飯") ?? 0;
+  commit(() => { state.goals = goals; state.rice = rice; }, "保存しました");
+  closeSheet();
+}
+function keySheet(msg) {
+  openSheet("AIのキー", `${msg ? `<p>${esc(msg)}</p>` : ""}
+    <ol><li><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> を開いてログインする</li><li>「APIキーを作成」を押し、<b>新しいプロジェクト</b>を作って選ぶ（ほかのアプリと無料枠を分けるため）</li><li>できたキーをコピーして、下に貼る</li></ol>
+    <label>APIキー<input id="key" type="password" autocomplete="off" spellcheck="false"></label>
+    <p>キーはこの端末の中だけに保存し、バックアップには入れません。無料枠では、話した内容や献立PDFがGoogleの改善に使われることがあります。</p>
+    <div class="sticky">${cfg ? '<button type="button" class="btn danger" data-act="key-delete">キーを消す</button>' : ""}<button type="button" class="btn main" data-act="key-save">確認して保存</button></div>`);
+}
+async function saveKey(btn) {
+  const key = $("key").value.trim();
+  if (!/^[\x21-\x7e]{20,200}$/.test(key)) throw new Error("キーを貼り付けてください。");
+  btn.disabled = true; btn.textContent = "確認しています…";
+  try {
+    const models = await AI.listModels(key);
+    cfg = { key, models, at: Date.now() };
+    await save("cfg", cfg);
+    closeSheet();
+    toast("AIを使えるようになりました");
+    if (pendingPdf) { const f = pendingPdf; pendingPdf = null; await handleFile(f); }
+  } finally { if (btn.isConnected) { btn.disabled = false; btn.textContent = "確認して保存"; } }
+}
+
+/* ---------- 献立・復元ファイル ---------- */
+async function handleFile(file) {
+  try {
+    if (file.size > 30e6) throw new Error("ファイルが大きすぎます（30MBまで）。");
+    if ((await file.slice(0, 1024).text()).includes("%PDF-")) { await readPdf(file); return; }
+    let raw;
+    try { raw = JSON.parse(await file.text()); } catch { throw new Error("読み込めるファイルではありません。献立PDFか、このアプリのファイルを選んでください。"); }
+    if (raw?.type === "meal-log-menu") { menuSheet(L.menuFromFile(raw)); return; }
+    const ok = L.checkState(raw);
+    if (!ok) throw new Error("このアプリのバックアップではないか、壊れています。");
+    openSheet("バックアップから復元", `<p>${Object.keys(ok.days).length}日分の記録があります。今の記録は、このバックアップの内容に置き換わります。</p><div class="sticky"><button type="button" class="btn main" data-act="restore">置き換える</button></div>`, { restore: ok });
+  } catch (e) { openSheet("読み込めませんでした", ""); showErr(e.message); }
+}
+async function readPdf(file) {
+  if (!cfg) { pendingPdf = file; keySheet("献立PDFを読み取るには、AIのキーが必要です。設定すると、続けて読み取ります。"); return; }
+  openSheet("献立を読み取っています", `<p>1〜2分かかることがあります。この画面のまま待ってください。</p>`);
+  const my = ctx;
+  const b64 = await new Promise((ok, ng) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1]); r.onerror = () => ng(new Error("ファイルを開けませんでした。")); r.readAsDataURL(file); });
+  try {
+    const res = L.menuFromAI(await withModels((c) => AI.readMenu(c, b64)), today());
+    if (ctx === my) menuSheet(res);
+  } catch (e) { if (ctx === my) throw e; }
+}
+function menuSheet({ rows, rice }) {
+  if (!rows.length) throw new Error("献立を見つけられませんでした。");
+  const bad = rows.filter((r) => r.warn).length;
+  openSheet("献立の確認", `<p>おかずだけの数字です。ご飯${rice ? `（${rice.e}kcal）` : ""}は自動で足します。${bad ? "" : "数字がおかしい日は見つかりませんでした。"}</p>
+    ${bad ? `<p class="err">${bad}日分、確認が必要です。</p>` : ""}
+    ${rows.map(({ date: d, m, warn }, i) => `<div class="day ${warn ? "warn" : ""}"><b><span>${md(d)}</span>${m.off ? "<span>休み</span>" : ""}</b>${m.off ? "" : `<div>${esc(m.main.join("・"))}</div><div class="fields">${[["e", "kcal"], ["p", "たんぱく"], ["f", "脂質"], ["n", "塩分"]].map(([k, l]) => `<label>${l}<input id="m${i}-${k}" inputmode="decimal" value="${esc(show(m[k]))}"></label>`).join("")}</div>`}${warn ? `<span class="err">${esc(warn)}</span>` : ""}</div>`).join("")}
+    <div class="sticky"><button type="button" class="btn main" data-act="menu-save">${rows.length}日分を保存</button></div>`, { rows, rice });
+}
+function saveMenu() {
+  const days = {};
+  ctx.rows.forEach(({ date: d, m }, i) => {
+    if (m.off) { days[d] = m; return; }
+    const n = {};
+    for (const k of ["e", "p", "f", "n"]) { n[k] = readNum(`m${i}-${k}`, `${md(d)}の数字`); if (n[k] == null) { $(`m${i}-${k}`).focus(); throw new Error(`${md(d)}の数字を入れてください。`); } }
+    days[d] = { ...m, ...n };
+  });
+  const rice = ctx.rice;
+  commit(() => L.applyMenu(state, days, rice, today()), `${Object.keys(days).length}日分の献立を保存しました`);
+  closeSheet();
+}
+
+/* ---------- バックアップ ---------- */
+const DAY = 86400000;
+const backupDue = () => Date.now() - (meta.backupAt || L.toDate(state.start).getTime()) > 7 * DAY && meta.laterOn !== today();
+async function backup() {
+  const now = new Date(), p = (n) => String(n).padStart(2, "0");
+  const name = `meal-log-backup-${L.ymd(now)}-${p(now.getHours())}${p(now.getMinutes())}.txt`;
+  const file = new File([JSON.stringify(state)], name, { type: "text/plain" });
+  const title = document.title;
+  try {
+    if (navigator.canShare?.({ files: [file] })) {
+      document.title = name; // ドライブでのファイル名になる
+      await navigator.share({ files: [file], title: name });
+    } else {
+      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: name });
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    }
+    meta.backupAt = Date.now(); await save("meta", meta); render(); closeSheet();
+    toast("バックアップを書き出しました");
+  } catch (e) { if (e.name !== "AbortError") toast("共有できませんでした。もう一度試してください。"); } finally { document.title = title; }
+}
+
+/* ---------- 操作 ---------- */
+const find = (id) => state.days[date]?.entries.find((e) => e.id === id);
+const go = (d) => { date = d; render(); window.scrollTo(0, 0); };
+const ACT = {
+  prev: () => go(L.addDays(date, -1)),
+  next: () => { if (date < today()) go(L.addDays(date, 1)); },
+  today: () => go(today()),
+  settings: settingsSheet,
+  "add-ai": aiSheet, "add-history": historySheet,
+  "add-manual": () => entrySheet({ mode: "new", en: { name: "", meal: defaultMeal(), nut: {}, r: 1 } }),
+  edit: (id) => { const en = find(id); if (en) entrySheet({ mode: "edit", en }); },
+  breakfast: (id) => commit(() => L.chooseBreakfast(state, date, id, today()), id === "none" ? "朝食を消しました" : ""),
+  protein: (id) => commit(() => L.chooseProtein(state, date, id, today()), id === "none" ? "プロテインを消しました" : ""),
+  bento: (id) => commit(() => L.chooseBento(state, date, id === "on"), id === "on" ? "" : "弁当を消しました"),
+  off: () => commit(() => L.setOff(state, date, true), "休みにしました"),
+  on: () => commit(() => L.setOff(state, date, false), "出勤日にしました"),
+  ratio: (id, b) => { $("en-r").value = id; for (const c of b.parentElement.children) c.setAttribute("aria-pressed", c === b); },
+  "entry-save": saveEntry,
+  "entry-delete": () => { const { en } = ctx; commit(() => L.removeEntry(state, date, en.id), `${en.name} を消しました`); closeSheet(); },
+  "history-pick": (n) => { const f = state.foods[n]; entrySheet({ mode: "new", en: { name: n, meal: defaultMeal(), nut: f.nut, est: f.est, r: 1 } }); },
+  "history-delete": (n) => { delete state.foods[n]; persist(); ctx.draw(); },
+  mic: voice, estimate: (_, b) => runEstimate(b),
+  "draft-remove": (i) => $(`dr${i}`).remove(), "draft-save": saveDraft,
+  "protein-new": () => proteinSheet(), "protein-edit": (id) => proteinSheet(state.proteins.find((p) => p.id === id)),
+  "protein-save": saveProtein,
+  "protein-delete": () => { const { p } = ctx; commit(() => { state.proteins = state.proteins.filter((x) => x.id !== p.id); if (state.current.p === p.id) state.current.p = state.proteins[0].id; }, `${p.name} を消しました`); closeSheet(); },
+  "settings-save": saveSettings,
+  key: () => keySheet(), "key-save": (_, b) => saveKey(b),
+  "key-delete": async () => { cfg = null; await save("cfg", undefined); closeSheet(); toast("キーを消しました"); },
+  "pick-file": () => $("file").click(),
+  "menu-save": saveMenu,
+  restore: () => { const s = ctx.restore; commit(() => { state = s; L.fillUpTo(state, today()); }, "復元しました"); closeSheet(); },
+  backup, "backup-later": async () => { meta.laterOn = today(); render(); await save("meta", meta); },
+};
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-act]");
+  if (!b || !state) return;
+  try { await ACT[b.dataset.act]?.(b.dataset.id, b); } catch (err) { if (sheet.open) showErr(err.message); else toast(err.message); }
+});
+sheet.addEventListener("input", (e) => {
+  if (e.target.id === "en-r") for (const c of sheet.querySelectorAll('[data-act="ratio"]')) c.setAttribute("aria-pressed", c.dataset.id === e.target.value.trim());
+});
+$("file").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) handleFile(f); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && state && !sheet.open) queue.then(reload); });
+tabs?.addEventListener("message", () => { if (!sheet.open) reload(); });
+
+/* ---------- 起動 ---------- */
+async function start() {
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  navigator.storage?.persist?.().catch(() => {});
+  [state, cfg, meta] = await Promise.all([load("state"), load("cfg"), load("meta")]);
+  cfg ||= null; meta ||= {};
+  if (!state) { state = L.initialState(today()); L.fillUpTo(state, today()); await persist(); }
+  refresh();
+  const q = new URLSearchParams(location.search).get("share");
+  if (q) {
+    history.replaceState(null, "", "./");
+    const c = q === "1" && await caches.open("meal-log-share");
+    const r = c && await c.match("shared-file");
+    if (r) { const f = await r.blob(); await c.delete("shared-file"); await handleFile(f); } else toast("共有されたファイルを受け取れませんでした。");
+  }
+  // モデルの一覧は2週間ごとに取り直す
+  if (cfg && Date.now() - cfg.at > 14 * DAY) AI.listModels(cfg.key).then((models) => { cfg = { ...cfg, models, at: Date.now() }; return save("cfg", cfg); }).catch(() => {});
+}
+start().catch((e) => { console.error(e); $("main").innerHTML = '<p class="empty">データを開けませんでした。アプリを閉じて、開き直してください。</p>'; });
