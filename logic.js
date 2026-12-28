@@ -12,9 +12,9 @@ export const NUTS = [
 ];
 export const MEALS = [
   { k: "b", label: "朝食" },
-  { k: "s", label: "間食" },
   { k: "l", label: "昼食" },
   { k: "d", label: "夕食" },
+  { k: "s", label: "間食" },
 ];
 const MEAL_KEYS = MEALS.map((m) => m.k);
 const nut = (e, p, f, c, s, b, n) => ({ e, p, f, c, s, b, n });
