@@ -1,10 +1,11 @@
 // 画面に関係しない計算と自動記録のルール
 import { HOLIDAYS } from "./holidays.js";
 
+// reach: 目標を超えたい / strict: 超えたくない / どちらもなし: 超えてもまあいい
 export const NUTS = [
-  { k: "e", label: "カロリー", unit: "kcal", digits: 0 },
-  { k: "p", label: "たんぱく質", unit: "g", digits: 1, reach: true }, // reach: 達するのが目標
-  { k: "f", label: "脂質", unit: "g", digits: 1 },
+  { k: "e", label: "カロリー", unit: "kcal", digits: 0, reach: true },
+  { k: "p", label: "たんぱく質", unit: "g", digits: 1, reach: true },
+  { k: "f", label: "脂質", unit: "g", digits: 1, strict: true },
   { k: "c", label: "炭水化物", unit: "g", digits: 1 },
   { k: "s", label: "糖質", unit: "g", digits: 1 },
   { k: "b", label: "食物繊維", unit: "g", digits: 1, reach: true },
@@ -62,6 +63,13 @@ export function totals(entries) {
   return t;
 }
 export const fmt = (k, v) => v.toFixed([...NUTS, WATER].find((n) => n.k === k).digits);
+// 目標との関係。画面に出る桁にそろえて比べる
+export function level(n, v, g) {
+  const a = Number(fmt(n.k, v)), b = Number(fmt(n.k, g));
+  if (!(b > 0)) return "";
+  if (n.reach) return a >= b ? "ok" : "";
+  return a > b ? (n.strict ? "over" : "soft") : "";
+}
 const round = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 
 // 炭水化物は献立に載っていないので、カロリーから逆算（4・9・4 kcal/g）

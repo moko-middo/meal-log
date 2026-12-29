@@ -31,9 +31,10 @@ const MENUS = [
 // 小さいほど、食べた後の1日の合計が目標に合う
 function gap(m, t, g) {
   const after = Object.fromEntries(NUTS.map(({ k }) => [k, t[k] + m.nut[k]]));
-  const over = (k) => (g[k] ? Math.max(0, after[k] - Math.max(g[k], t[k])) / g[k] : 0); // もう超えている分は責めない
+  const over = (k, room = 1) => (g[k] ? Math.max(0, after[k] - Math.max(g[k] * room, t[k])) / g[k] : 0); // もう超えている分は責めない
   const under = (k) => (g[k] ? Math.max(0, g[k] - after[k]) / g[k] : 0);
-  return over("e") * 4 + under("e") * 1.5 + under("p") * 1.2 + over("f") + over("c") + over("n") * 1.5 + under("b") * 0.3;
+  // カロリー・たんぱく質・食物繊維は届かせたい。脂質は超えたくない。ほかは軽く見る
+  return under("e") * 3 + over("e", 1.1) * 3 + under("p") * 1.5 + under("b") * 0.6 + over("f") * 4 + (over("c") + over("n")) * 0.4;
 }
 // 家で・買って・外で から1つずつ。page を増やすと次の候補
 export function suggestDinner(t, g, page = 0) {
@@ -44,11 +45,11 @@ export function suggestDinner(t, g, page = 0) {
 }
 export function dinnerComment(t, g) {
   const left = Math.round(g.e - t.e), out = [];
-  if (left <= 150) out.push("今日はもう十分食べています。抜かずに、軽めにしておきましょう。");
+  if (left <= 150) out.push("カロリーはほぼ目標どおりです。抜かずに、軽めでどうぞ。");
   else if (left >= 900) out.push(`あと${left}kcal。まだ余裕があるので、しっかり食べましょう。`);
   else out.push(`あと${left}kcalです。`);
-  if (t.n > g.n * 0.75) out.push(t.n > g.n ? "塩分はもう超えているので、薄味で。" : "塩分は控えめに。");
-  if (left > 150 && g.c - t.c < 50) out.push("ご飯や麺は少なめに。");
+  if (t.f > g.f * 0.75) out.push(t.f > g.f ? "脂質はもう超えているので、あっさりしたものを。" : "脂質は控えめに。");
   if (g.p - t.p > 20) out.push("たんぱく質が足りていません。");
+  if (t.n > g.n) out.push("塩分は多めなので、できれば薄味で。");
   return out.join("");
 }

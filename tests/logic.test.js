@@ -124,6 +124,11 @@ test("イージーファイバーは、前回入れていれば次からプロ�
   L.chooseFiber(s, D, false, D); L.fillUpTo(s, "2026-12-30"); assert.equal(autos(s, "2026-12-30"), "bbbbp");
   assert.ok(L.checkState(L.clone(s)));
 });
+test("目標との関係：超えたい・超えたくない・まあいい", () => {
+  const g = L.initialState(T).goals, lv = (k, v) => L.level(L.NUTS.find((n) => n.k === k), v, g[k]);
+  assert.deepEqual([lv("e", 1749), lv("e", 1750), lv("p", 90), lv("b", 10)], ["", "ok", "ok", ""]);
+  assert.deepEqual([lv("f", 58.3), lv("f", 58.4), lv("c", 230), lv("s", 210), lv("n", 8.8)], ["", "over", "soft", "soft", "soft"]);
+});
 test("登録済みの月", () => {
   const s = fresh({ "2027-01-06": M(), "2026-12-28": M(), "2027-01-04": { off: true } });
   assert.deepEqual(L.menuMonths(s).map(L.monthLabel), ["12月", "1月"]);

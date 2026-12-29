@@ -10,11 +10,12 @@ test("食べ過ぎた日は軽め、食べていない日はしっかり", () =>
   for (const m of heavy) assert.ok(m.nut.e >= 150 && m.nut.e <= 330, m.name + m.nut.e);
   for (const m of light) assert.ok(m.nut.e >= 450, m.name + m.nut.e);
 });
-test("塩分超過・炭水化物を使い切った日", () => {
+test("カロリーとたんぱく質に近づけ、脂質は超えない", () => {
   const t = day(1303, 46.7, 31, 208, 8.8), r = suggestDinner(t, g);
-  for (const m of r) assert.ok(m.nut.e <= 520 && m.nut.n <= 2.4, m.name);
-  assert.match(dinnerComment(t, g), /447kcal.*薄味.*少なめ.*たんぱく質/);
-  console.log(r.map((m) => m.name + " " + m.nut.e).join(" / "));
+  for (const m of r) { assert.ok(t.e + m.nut.e >= g.e * 0.93 && t.e + m.nut.e <= g.e * 1.15, m.name); assert.ok(t.f + m.nut.f <= g.f, m.name); }
+  assert.match(dinnerComment(t, g), /447kcal.*たんぱく質.*薄味/);
+  console.log(r.map((m) => `${m.name} ${m.nut.e} P${m.nut.p} F${m.nut.f}`).join(" / "));
+  const fat = suggestDinner(day(1200, 45, 55, 130, 4), g); for (const m of fat) assert.ok(m.nut.f <= 9, m.name + m.nut.f);
 });
 test("家・買う・外から1つずつ、次の案は別のもの", () => {
   const t = day(1000, 40, 30, 120, 3), a = suggestDinner(t, g), b = suggestDinner(t, g, 1);
