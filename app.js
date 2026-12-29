@@ -1,6 +1,7 @@
 import * as L from "./logic.js";
 import { load, save, saveState } from "./store.js";
 import * as AI from "./ai.js";
+import { suggestDinner, dinnerComment } from "./dinner.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -112,6 +113,7 @@ function renderDay() {
     if (m.k === "b") chips = state.breakfasts.map((s) => chip("breakfast", s.id, s.name, day.sets.b === s.id)).join("") + chip("breakfast", "none", "なし", !day.sets.b || day.sets.b === "none");
     if (m.k === "s") chips = state.proteins.map((p) => chip("protein", p.id, p.name, day.sets.p === p.id)).join("") + chip("protein", "none", "プロテインなし", !day.sets.p || day.sets.p === "none") + `<button type="button" class="chip" data-act="protein-new">＋味を追加</button>`;
     if (m.k === "l" && L.hasBento(state, date)) chips = chip("bento", "on", "会社弁当", day.sets.l === "bento") + chip("bento", "off", "弁当なし", day.sets.l !== "bento");
+    if (m.k === "d" && !list.length && date === today() && !day.done && new Date().getHours() >= 12) chips = '<button type="button" class="chip" data-act="dinner">夕食どうする？</button>';
     h += `<section class="meal"><h2>${m.label}<span>${L.fmt("e", L.totals(list).e)} kcal</span></h2>${chips ? `<div class="chips">${chips}</div>` : ""}${list.map(itemRow).join("") || (chips ? "" : '<p class="empty">まだ記録がありません</p>')}</section>`;
   }
   if (day.entries.length) h += `<div class="off">${day.done ? `<p class="empty">提出済みです。あとから直した分も、結果に反映されます。</p><div class="row"><button type="button" class="btn main" data-act="show-result">結果を見る</button><button type="button" class="btn" data-act="undone">提出を取り消す</button></div>` : `<button type="button" class="btn main wide" data-act="done">${md(date)}の記録を提出</button>`}</div>`;
@@ -275,6 +277,15 @@ function saveEntry() {
     }, "保存しました");
   }
   closeSheet();
+}
+
+/* ---------- 夕食の提案 ---------- */
+function dinnerSheet(page = 0) {
+  const t = L.totals(state.days[date]?.entries || []), list = suggestDinner(t, state.goals, page);
+  openSheet("夕食どうする？", `<p style="font-size:16px;color:var(--ink)">${dinnerComment(t, state.goals)}</p>
+    <div>${list.map((m, i) => `<button type="button" class="item" data-act="dinner-pick" data-id="${i}"><span class="n"><span class="est">${m.where}</span><br>${esc(m.name)}<small>P ${L.fmt("p", m.nut.p)}　塩 ${L.fmt("n", m.nut.n)}　食べると1日で${Math.round(t.e + m.nut.e)}kcal</small></span><span class="k">約${L.fmt("e", m.nut.e)} kcal</span></button>`).join("")}</div>
+    <button type="button" class="btn" data-act="dinner-more">ほかの案</button>
+    <p>数字はおおよそです。食べたら、押すと夕食に記録できます。</p>`, { list, page });
 }
 
 /* ---------- 履歴 ---------- */
@@ -644,6 +655,8 @@ const ACT = {
     commit(() => { delete state.products?.[c]; }); ctx.draw();
   },
   "history-delete": (n) => { commit(() => { delete state.foods[n]; }); ctx.draw(); },
+  dinner: () => dinnerSheet(), "dinner-more": () => dinnerSheet(ctx.page + 1),
+  "dinner-pick": (i) => { const m = ctx.list[i]; entrySheet({ mode: "new", en: { name: m.name, meal: "d", nut: m.nut, r: 1, est: true } }); },
   "add-camera": scanSheet,
   "cam-label": (code) => labelSheet({ code }),
   "code-ok": () => { const c = $("code").value.normalize("NFKC").replace(/\D/g, ""); if (!L.validCode(c)) throw new Error("番号が違うようです。バーコードの下の数字を全部入れてください。"); gotCode(c); },
