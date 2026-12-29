@@ -111,7 +111,7 @@ function renderDay() {
     const list = day.entries.filter((e) => e.meal === m.k);
     let chips = "";
     if (m.k === "b") chips = state.breakfasts.map((s) => chip("breakfast", s.id, s.name, day.sets.b === s.id)).join("") + chip("breakfast", "none", "なし", !day.sets.b || day.sets.b === "none");
-    if (m.k === "s") chips = state.proteins.map((p) => chip("protein", p.id, p.name, day.sets.p === p.id)).join("") + chip("protein", "none", "プロテインなし", !day.sets.p || day.sets.p === "none") + `<button type="button" class="chip" data-act="protein-new">＋味を追加</button>`;
+    if (m.k === "s") chips = state.proteins.map((p) => chip("protein", p.id, p.name, day.sets.p === p.id)).join("") + chip("protein", "none", "プロテインなし", !day.sets.p || day.sets.p === "none") + chip("fiber", "", "イージーファイバー", day.sets.f === "on") + `<button type="button" class="chip" data-act="protein-new">＋味を追加</button>`;
     if (m.k === "l" && L.hasBento(state, date)) chips = chip("bento", "on", "会社弁当", day.sets.l === "bento") + chip("bento", "off", "弁当なし", day.sets.l !== "bento");
     if (m.k === "d" && !list.length && date === today() && !day.done && new Date().getHours() >= 12) chips = '<button type="button" class="chip" data-act="dinner">夕食どうする？</button>';
     h += `<section class="meal"><h2>${m.label}<span>${L.fmt("e", L.totals(list).e)} kcal</span></h2>${chips ? `<div class="chips">${chips}</div>` : ""}${list.map(itemRow).join("") || (chips ? "" : '<p class="empty">まだ記録がありません</p>')}</section>`;
@@ -234,7 +234,7 @@ const defaultMeal = () => (date === today() ? L.mealByHour(new Date().getHours()
 
 /* ---------- 1品の追加・編集 ---------- */
 function entrySheet({ mode, en, code, info, warn }) {
-  const auto = mode === "edit" && (en.auto === "b" || en.auto === "p");
+  const auto = mode === "edit" && ["b", "p", "f"].includes(en.auto);
   openSheet(mode === "edit" ? "記録を直す" : `${md(date)}に記録`, `
     ${info ? `<p>${esc(info)}</p>` : ""}${warn ? `<p class="err">${esc(warn)}</p>` : ""}
     <label>名前<input id="en-name" value="${esc(en.name)}" autocomplete="off"></label>
@@ -272,6 +272,7 @@ function saveEntry() {
       if (asDefault) {
         const v = L.scaled(t);
         if (t.auto === "b") for (const s of state.breakfasts) for (const it of s.items) if (it.k === t.k) Object.assign(it, { name, nut: { ...v } });
+        if (t.auto === "f") state.fiber = { name, nut: { ...v } };
         if (t.auto === "p") { const p = state.proteins.find((x) => x.id === state.days[date].sets.p); if (p) Object.assign(p, { name: name.replace(/^プロテイン\s*/, "") || p.name, nut: { ...v } }); }
       }
     }, "保存しました");
@@ -643,6 +644,7 @@ const ACT = {
   },
   "water-step": (v) => { $("wa-total").value = Math.max(0, (readNum("wa-total", "合計") || 0) + Number(v)); },
   "water-save": () => { const ml = Math.round(readNum("wa-total", "合計") || 0); commit(() => L.setWater(state, date, ml), `水分を${ml}mlにしました`); closeSheet(); },
+  fiber: () => { const on = state.days[date]?.sets.f !== "on"; commit(() => L.chooseFiber(state, date, on, today()), on ? "" : "イージーファイバーを消しました"); },
   bento: (id) => commit(() => L.chooseBento(state, date, id === "on"), id === "on" ? "" : "弁当を消しました"),
   ratio: (id, b) => { $("en-r").value = id; if ($("en-g")) $("en-g").value = show((id / 100) * ctx.en.g); for (const c of b.parentElement.children) c.setAttribute("aria-pressed", c === b); },
   "entry-save": saveEntry,

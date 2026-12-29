@@ -97,6 +97,20 @@ export const getDay = (state, date) => (state.days[date] ??= { sets: {}, entries
 const dropAuto = (day, slot) => { day.entries = day.entries.filter((e) => e.auto !== slot); };
 const breakfastEntry = (it) => ({ id: uid(), meal: "b", name: it.name, nut: { ...it.nut }, r: 1, auto: "b", k: it.k });
 
+// プロテインに混ぜるイージーファイバー1包（5.2g）。エネルギーと糖質は表示の幅の真ん中
+const FIBER = { name: "イージーファイバー 1包", nut: nut(6, 0, 0, 4.6, 0.4, 4.2, 0) };
+function addFiber(state, day) {
+  const f = state.fiber || FIBER;
+  day.entries.push({ id: uid(), meal: "s", name: f.name, nut: { ...f.nut }, r: 1, auto: "f" });
+  day.sets.f = "on";
+}
+// 前回入れていたら、次からはプロテインと一緒に自動で入る
+export function chooseFiber(state, date, on, today) {
+  const day = getDay(state, date);
+  dropAuto(day, "f");
+  if (on) addFiber(state, day); else day.sets.f = "none";
+  if (date >= today) state.current.f = on;
+}
 function addProtein(state, day, id) {
   const p = state.proteins.find((x) => x.id === id) || state.proteins[0];
   if (!p) return;
@@ -122,7 +136,10 @@ export function fillDay(state, date) {
     day.sets.b = set.id;
   }
   if (isWork(state, date)) {
-    if (!day.sets.p) addProtein(state, day, state.current.p);
+    if (!day.sets.p) {
+      addProtein(state, day, state.current.p);
+      if (state.current.f && !day.sets.f) addFiber(state, day);
+    }
     if (!day.sets.l && hasBento(state, date) && !day.entries.some((e) => e.meal === "l")) addBento(state, date, day);
   }
 }
@@ -149,9 +166,11 @@ export function chooseBreakfast(state, date, id, today) {
 }
 export function chooseProtein(state, date, id, today) {
   const day = getDay(state, date);
+  const had = day.sets.p && day.sets.p !== "none";
   dropAuto(day, "p");
-  if (id === "none") { day.sets.p = "none"; return; }
+  if (id === "none") { dropAuto(day, "f"); day.sets.p = day.sets.f = "none"; return; }
   addProtein(state, day, id);
+  if (!had && state.current.f && day.sets.f !== "on") addFiber(state, day);
   if (date >= today) state.current.p = id;
 }
 export function chooseBento(state, date, on) {
@@ -232,7 +251,7 @@ export function applyMenu(state, days, rice, today) {
     const day = state.days[date];
     if (!day) continue;
     if (m.off && day.off !== false) {
-      for (const s of ["p", "l"]) if (day.sets[s] && day.sets[s] !== "none") { dropAuto(day, s); delete day.sets[s]; }
+      for (const s of ["p", "f", "l"]) if (day.sets[s] && day.sets[s] !== "none") { dropAuto(day, s); delete day.sets[s]; }
     } else if (day.sets.l === "bento") {
       const en = day.entries.find((e) => e.auto === "l");
       if (en && !en.edited && !m.off) Object.assign(en, { name: `会社弁当 ${m.main.join("・")}`, note: m.side.join("・"), nut: bentoNut(m, state.rice) });
@@ -346,6 +365,7 @@ export function checkState(raw) {
   if (!Array.isArray(raw.breakfasts) || !raw.breakfasts.length || !Array.isArray(raw.proteins)) return null;
   if (!raw.breakfasts.every((s) => Array.isArray(s.items) && s.items.every((i) => okNut(i.nut)))) return null;
   if (!raw.proteins.every((p) => okNut(p.nut))) return null;
+  if (raw.fiber !== undefined && !(obj(raw.fiber) && okNut(raw.fiber.nut))) return null;
   if (raw.products !== undefined && (!obj(raw.products) || !Object.entries(raw.products).every(([k, p]) => /^\d{8,13}$/.test(k) && obj(p) && okNut(p.nut)))) return null;
   if (raw.water !== undefined && !(obj(raw.water) && toNum(raw.water.goal) != null)) return null;
   for (const [d, day] of Object.entries(raw.days)) {

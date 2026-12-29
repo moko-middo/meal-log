@@ -114,6 +114,16 @@ test("水分：足す・直す・記録を始める前の日は平均に入れ�
   L.setWater(s, "2026-12-27", 0); assert.equal(L.waterStart(s), null);
   s.water = { goal: 1800, bottles: [{ id: "pet", ml: 500 }] }; assert.deepEqual(L.waterConf(s), { goal: 1800, step: 500 }); // 前の版の設定
 });
+test("イージーファイバーは、前回入れていれば次からプロテインと一緒に入る", () => {
+  const s = fresh({}); L.fillUpTo(s, T); assert.equal(autos(s, T), "bbbbp");
+  L.chooseFiber(s, T, true, T); assert.equal(autos(s, T), "bbbbpf");
+  L.chooseProtein(s, T, "gateau", T); assert.equal(autos(s, T), "bbbbfp"); // 味を変えても残る
+  const D = "2026-12-29"; L.fillUpTo(s, D); assert.equal(autos(s, D), "bbbbpf");
+  L.chooseProtein(s, D, "none", D); assert.equal(autos(s, D), "bbbb"); L.fillUpTo(s, D); assert.equal(autos(s, D), "bbbb");
+  L.chooseProtein(s, D, "gateau", D); assert.equal(autos(s, D), "bbbbpf");
+  L.chooseFiber(s, D, false, D); L.fillUpTo(s, "2026-12-30"); assert.equal(autos(s, "2026-12-30"), "bbbbp");
+  assert.ok(L.checkState(L.clone(s)));
+});
 test("登録済みの月", () => {
   const s = fresh({ "2027-01-06": M(), "2026-12-28": M(), "2027-01-04": { off: true } });
   assert.deepEqual(L.menuMonths(s).map(L.monthLabel), ["12月", "1月"]);
