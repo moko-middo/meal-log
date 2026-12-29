@@ -1,5 +1,5 @@
 import * as L from "./logic.js";
-import { load, save } from "./store.js";
+import { load, save, saveState } from "./store.js";
 import * as AI from "./ai.js";
 
 const $ = (id) => document.getElementById(id);
@@ -15,22 +15,39 @@ let ctx = {};          // 開いているシートの作業用データ
 const tabs = "BroadcastChannel" in window ? new BroadcastChannel("meal-log") : null;
 
 /* ---------- 保存 ---------- */
+// state.rev は保存のたびに1つ増える番号。アプリを2つ開いていても、互いの記録を消さないために使う
 let queue = Promise.resolve();
-function persist() {
+function persist(redo) {
+  state.rev = (state.rev || 0) + 1;
   const snap = L.clone(state);
-  queue = queue.then(() => save("state", snap)).then(() => tabs?.postMessage("saved"))
-    .catch(() => toast("保存できませんでした。端末の空き容量を確認してください。"));
+  queue = queue.then(async () => {
+    let ok = await saveState(snap);
+    for (let i = 0; !ok && i < 5; i++) {
+      // 別の画面が先に保存していた：最新の記録を読み、同じ操作をやり直す
+      state = await load("state");
+      const rev = state.rev || 0;
+      redo?.();
+      state.rev = rev + 1;
+      ok = await saveState(L.clone(state));
+      render();
+    }
+    if (!ok) throw new Error("conflict");
+    tabs?.postMessage("saved");
+  }).catch(() => toast("保存できませんでした。アプリを開き直して、もう一度試してください。"));
   return queue;
 }
-function commit(fn, msg) {
+function commit(fn, msg, undo = true) {
   const before = L.clone(state);
-  fn();
-  persist(); render();
-  if (msg) toast(msg, "元に戻す", () => { state = before; persist(); render(); });
+  const act = (f, redo) => { const rev = state.rev; f(); state.rev = rev; persist(redo); render(); };
+  act(fn, fn);
+  if (msg) toast(msg, undo && "元に戻す", () => act(() => { state = L.clone(before); })); // 別の画面が先に保存していたら、戻さずに最新を残す
 }
-async function reload() {
-  const s = await load("state").catch(() => null);
-  if (s) { state = s; refresh(); }
+function reload() {
+  queue = queue.then(async () => {
+    const s = await load("state");
+    if (s && (s.rev || 0) >= (state.rev || 0)) { state = s; refresh(); }
+  }).catch(() => {});
+  return queue;
 }
 // 日付が変わっていたら今日へ。足りない日を埋める
 function refresh() {
@@ -38,7 +55,7 @@ function refresh() {
   if (t !== lastToday) { if (date === lastToday) date = t; lastToday = t; }
   const before = JSON.stringify(state.days);
   L.fillUpTo(state, t);
-  if (JSON.stringify(state.days) !== before) persist();
+  if (JSON.stringify(state.days) !== before) persist(() => L.fillUpTo(state, today()));
   render();
 }
 
@@ -58,7 +75,7 @@ function renderTop(t) {
       <button type="button" data-act="next" aria-label="次の日" ${date >= today() ? "disabled" : ""}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
       <button type="button" data-act="settings">設定</button>
     </div>
-    <div class="kcal"><strong>${L.fmt("e", t.e)}</strong><span>/ ${L.fmt("e", g.e)} kcal</span><span class="left">${over ? `<span class="pill">${diff} オーバー</span>` : `あと ${diff}`}</span></div>
+    <div class="kcal"><strong>${L.fmt("e", t.e)}</strong><span>/ ${L.fmt("e", g.e)} kcal</span>${L.isDone(state, date) ? '<span class="done">提出済み</span>' : ""}<span class="left">${over ? `<span class="pill">${diff} オーバー</span>` : `あと ${diff}`}</span></div>
     <div class="${over ? "over" : ""}"><div class="bar big"><i style="width:${pct(t.e, g.e)}%"></i></div></div>
     <div class="grid">${L.NUTS.slice(1).map((n) => {
       const o = isOver(n, t[n.k], g[n.k]);
@@ -94,7 +111,7 @@ function renderDay() {
     if (m.k === "l" && L.hasBento(state, date)) chips = chip("bento", "on", "会社弁当", day.sets.l === "bento") + chip("bento", "off", "弁当なし", day.sets.l !== "bento");
     h += `<section class="meal"><h2>${m.label}<span>${L.fmt("e", L.totals(list).e)} kcal</span></h2>${chips ? `<div class="chips">${chips}</div>` : ""}${list.map(itemRow).join("") || (chips ? "" : '<p class="empty">まだ記録がありません</p>')}</section>`;
   }
-  if (day.entries.length) h += `<div class="off">${day.done ? `<p class="empty">提出済みです。あとから直した分も、結果に反映されます。</p><div class="row"><button type="button" class="btn main" data-act="show-result">結果を見る</button><button type="button" class="btn" data-act="undone">提出を取り消す</button></div>` : `<button type="button" class="btn main wide" data-act="done">この日の記録を提出</button>`}</div>`;
+  if (day.entries.length) h += `<div class="off">${day.done ? `<p class="empty">提出済みです。あとから直した分も、結果に反映されます。</p><div class="row"><button type="button" class="btn main" data-act="show-result">結果を見る</button><button type="button" class="btn" data-act="undone">提出を取り消す</button></div>` : `<button type="button" class="btn main wide" data-act="done">${md(date)}の記録を提出</button>`}</div>`;
   if (started && !day.done) h += `<div class="off"><button type="button" class="btn wide" data-act="${work ? "off" : "on"}">${work ? `${date === today() ? "今日" : "この日"}は休み（プロテインと弁当を消す）` : "出勤日にする（プロテインと弁当を入れる）"}</button></div>`;
   $("main").innerHTML = h;
 }
@@ -127,7 +144,7 @@ function renderResult() {
   let h = "";
   const picked = days.find((d) => d.date === sel && d.done);
   if (picked) h += `<section class="res"><h2>${md(picked.date)}の結果</h2><p>${dayComment(picked.t)}</p>${cmpRows(picked.t)}<div class="sel"><span></span><button type="button" class="btn" data-act="open-day" data-id="${picked.date}">この日の記録を開く</button></div></section>`;
-  if (!count) h += `<p class="empty" style="padding-top:24px">記録の画面の下にある「この日の記録を提出」を押すと、ここに結果とグラフが出ます。</p>`;
+  if (!count) h += `<p class="empty" style="padding-top:24px">記録の画面の下にある「提出」ボタンを押すと、ここに結果とグラフが出ます。</p>`;
   else {
     const goal = g[metric], max = Math.max(goal, ...days.map((d) => d.t?.[metric] || 0)) * 1.05 || 1;
     const every = span === 7 ? 1 : 5;
@@ -475,7 +492,7 @@ const ACT = {
   settings: settingsSheet,
   "tab-day": () => { view = "day"; render(); window.scrollTo(0, 0); },
   "tab-result": () => { view = "result"; render(); window.scrollTo(0, 0); },
-  done: () => { const d = date; commit(() => L.setDone(state, d, true), `${md(d)}の記録を提出しました`); showResult(d); },
+  done: () => { const d = date; commit(() => L.setDone(state, d, true), `${md(d)}の記録を提出しました`, false); showResult(d); },
   undone: () => commit(() => L.setDone(state, date, false), "提出を取り消しました"),
   "show-result": () => showResult(date), "open-day": (d) => go(d),
   "r-prev": () => { rEnd = L.addDays(rEnd || today(), -span); render(); },
@@ -495,7 +512,7 @@ const ACT = {
   "entry-save": saveEntry,
   "entry-delete": () => { const { en } = ctx; commit(() => L.removeEntry(state, date, en.id), `${en.name} を消しました`); closeSheet(); },
   "history-pick": (n) => { const f = state.foods[n]; entrySheet({ mode: "new", en: { name: n, meal: defaultMeal(), nut: f.nut, est: f.est, r: 1 } }); },
-  "history-delete": (n) => { delete state.foods[n]; persist(); ctx.draw(); },
+  "history-delete": (n) => { commit(() => { delete state.foods[n]; }); ctx.draw(); },
   mic: voice, estimate: (_, b) => runEstimate(b),
   "draft-remove": (i) => $(`dr${i}`).remove(), "draft-save": saveDraft,
   "protein-new": () => proteinSheet(), "protein-edit": (id) => proteinSheet(state.proteins.find((p) => p.id === id)),
@@ -507,7 +524,7 @@ const ACT = {
   "pick-file": () => pick("file"), "pick-backup": () => pick("restoreFile"),
   "menu-later": async () => { meta.menuLaterOn = today(); render(); await save("meta", meta); },
   "menu-save": saveMenu,
-  restore: () => { const s = ctx.restore; commit(() => { state = s; L.fillUpTo(state, today()); }, "復元しました"); closeSheet(); },
+  restore: () => { const s = ctx.restore; commit(() => { state = L.clone(s); L.fillUpTo(state, today()); }, "復元しました"); closeSheet(); },
   backup, "backup-later": async () => { meta.laterOn = today(); render(); await save("meta", meta); },
 };
 document.addEventListener("click", async (e) => {
@@ -524,15 +541,19 @@ for (const id of ["file", "restoreFile"]) {
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden || !state) return;
-  if (!sheet.open) queue.then(reload);
+  reload();
   if (!picking) navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});
 });
 // 新しい版が届いたら、操作の邪魔にならないときに読み直す
 let newVersion = false;
-const applyUpdate = () => { if (newVersion && !sheet.open && !picking) queue.then(() => location.reload()); };
+const applyUpdate = () => { if (newVersion && !sheet.open && !picking) queue.then(() => {
+  // 読み直しても、見ていた画面に戻る
+  sessionStorage.setItem("place", JSON.stringify({ view, date, sel, span, metric, rEnd, on: today() }));
+  location.reload();
+}); };
 if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener("controllerchange", () => { newVersion = true; applyUpdate(); });
 sheet.addEventListener("close", applyUpdate);
-tabs?.addEventListener("message", () => { if (!sheet.open) reload(); });
+tabs?.addEventListener("message", reload);
 
 /* ---------- 起動 ---------- */
 async function start() {
@@ -540,7 +561,12 @@ async function start() {
   navigator.storage?.persist?.().catch(() => {});
   [state, cfg, meta] = await Promise.all([load("state"), load("cfg"), load("meta")]);
   cfg ||= null; meta ||= {};
-  if (!state) { state = L.initialState(today()); L.fillUpTo(state, today()); await persist(); }
+  if (!state) { state = L.initialState(today()); L.fillUpTo(state, today()); await persist(() => {}); }
+  try {
+    const p = JSON.parse(sessionStorage.getItem("place"));
+    sessionStorage.removeItem("place");
+    if (p?.on === today()) ({ view, date, sel, span, metric, rEnd } = p);
+  } catch { /* なければ今日を開く */ }
   refresh();
   const q = new URLSearchParams(location.search).get("share");
   if (q) {

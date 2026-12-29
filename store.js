@@ -17,3 +17,19 @@ async function run(mode, fn) {
 }
 export const load = (k) => run("readonly", (s) => s.get(k));
 export const save = (k, v) => run("readwrite", (s) => (v === undefined ? s.delete(k) : s.put(v, k)));
+
+// 記録の保存。読んだあとに別の画面が書き換えていたら、上書きせず false を返す
+export async function saveState(snap) {
+  const db = await (dbp ??= open());
+  return new Promise((ok, ng) => {
+    const tx = db.transaction("kv", "readwrite"), st = tx.objectStore("kv");
+    let wrote = false;
+    const r = st.get("state");
+    r.onsuccess = () => {
+      if (r.result && (r.result.rev || 0) !== snap.rev - 1) return;
+      st.put(snap, "state"); wrote = true;
+    };
+    tx.oncomplete = () => ok(wrote);
+    tx.onerror = tx.onabort = () => ng(tx.error);
+  });
+}

@@ -38,6 +38,7 @@ header { background: var(--top); color: var(--top-ink); padding-top: env(safe-ar
 .nav svg { width: 22px; height: 22px; display: block; margin: auto; }
 .kcal { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 10px; padding-top: 4px; font-variant-numeric: tabular-nums; }
 .kcal strong { font-size: 46px; line-height: 1.15; font-weight: 600; letter-spacing: -.02em; }
+.kcal .done { background: var(--pick); color: var(--pick-ink); border-radius: 6px; padding: 0 8px; font-size: 13px; font-weight: 600; align-self: center; }
 .kcal .left { margin-left: auto; font-weight: 600; font-size: 16px; }
 .bar { height: 6px; border-radius: 4px; background: var(--track); overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 4px; background: var(--fill); }
