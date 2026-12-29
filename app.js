@@ -2,6 +2,7 @@ import * as L from "./logic.js";
 import { load, save, saveState } from "./store.js";
 import * as AI from "./ai.js";
 import { suggestDinner, dinnerComment } from "./dinner.js";
+import { reviewDay } from "./review.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -124,10 +125,13 @@ function dayComment(t, w) {
   out.push(d >= 0 ? `カロリーは目標に届きました（＋${d}kcal）。` : `カロリーはあと${-d}kcalでした。`);
   const less = L.NUTS.slice(1).filter((n) => n.reach && t[n.k] < g[n.k]).map((n) => `${n.label}はあと${L.fmt(n.k, g[n.k] - t[n.k])}g`);
   out.push(less.length ? `${less.join("、")}です。` : "たんぱく質と食物繊維は目標に届きました。");
-  const over = L.NUTS.filter((n) => !n.reach && L.level(n, t[n.k], g[n.k]) === "ng").map((n) => n.label);
-  if (over.length) out.push(`${over.join("・")}は目標を超えました。`);
   if (w != null) out.push(w >= goalOf("w") ? "水分は目標に届きました。" : `水分はあと${goalOf("w") - w}mlです。`);
   return out.join("");
+}
+function reviewHtml(d) {
+  const { list, tail } = reviewDay(state.days[d].entries, state.goals, state.rice);
+  if (!list.length) return "<p>脂質・炭水化物・糖質・塩分は、どれも目標内でした。</p>";
+  return `<div class="review"><h3>どうすれば超えずに済んだか</h3>${list.map((x) => `<p><b>${x.title}</b>${esc(x.text)}</p>`).join("")}${tail ? `<p>${tail}</p>` : ""}</div>`;
 }
 const goalOf = (k) => (k === "w" ? L.waterConf(state).goal : state.goals[k]);
 const cmpRows = (nuts, w) => `<div class="cmp">${(w == null ? L.NUTS : [...L.NUTS, L.WATER]).map((n) => {
@@ -146,7 +150,7 @@ function renderResult() {
     <div class="chips" style="padding-block:8px 16px">${chip("r-span", 7, "7日間", span === 7)}${chip("r-span", 30, "30日間", span === 30)}</div></div>`;
   let h = "";
   const picked = days.find((d) => d.date === sel && d.done);
-  if (picked) h += `<section class="res"><h2>${md(picked.date)}の結果</h2><p>${dayComment(picked.t, picked.w)}</p>${cmpRows(picked.t, picked.w)}<div class="sel"><span></span><button type="button" class="btn" data-act="open-day" data-id="${picked.date}">この日の記録を開く</button></div></section>`;
+  if (picked) h += `<section class="res"><h2>${md(picked.date)}の結果</h2><p>${dayComment(picked.t, picked.w)}</p>${reviewHtml(picked.date)}${cmpRows(picked.t, picked.w)}<div class="sel"><span></span><button type="button" class="btn" data-act="open-day" data-id="${picked.date}">この日の記録を開く</button></div></section>`;
   if (!count) h += `<p class="empty" style="padding-top:24px">記録の画面の下にある「提出」ボタンを押すと、ここに結果とグラフが出ます。</p>`;
   else {
     const goal = goalOf(metric), max = Math.max(goal, ...days.map((d) => val(d) || 0)) * 1.05 || 1;
