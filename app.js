@@ -274,15 +274,22 @@ function saveEntry() {
 
 /* ---------- 履歴 ---------- */
 function historySheet() {
-  openSheet("履歴から記録", `<label>さがす<input id="hq" type="search" autocomplete="off"></label><div id="hlist"></div>`);
+  openSheet("履歴から記録", `<div class="chips" style="padding:0" id="htabs"></div><label>さがす<input id="hq" type="search" autocomplete="off"></label><div id="hlist"></div>`);
+  const norm = (t) => t.normalize("NFKC").toLowerCase();
+  const row = (act, id, name, sub, e) => `<div class="row" style="align-items:center;gap:0"><button type="button" class="item" data-act="${act}-pick" data-id="${esc(id)}"><span class="n">${esc(name)}${sub}</span><span class="k">${L.fmt("e", e || 0)} kcal</span></button><button type="button" class="x" style="flex:none" data-act="${act}-delete" data-id="${esc(id)}" aria-label="${esc(name)}を消す">消す</button></div>`;
   const draw = () => {
-    const q = $("hq").value.normalize("NFKC").trim().toLowerCase();
-    const list = Object.entries(state.foods).filter(([n]) => n.normalize("NFKC").toLowerCase().includes(q)).sort((a, b) => b[1].last - a[1].last);
-    $("hlist").innerHTML = list.slice(0, 100).map(([n, f]) => `<div class="row" style="align-items:center;gap:0"><button type="button" class="item" data-act="history-pick" data-id="${esc(n)}"><span class="n">${esc(n)}${f.est ? ' <span class="est">推定</span>' : ""}</span><span class="k">${L.fmt("e", f.nut.e || 0)} kcal</span></button><button type="button" class="x" style="flex:none" data-act="history-delete" data-id="${esc(n)}" aria-label="${esc(n)}を履歴から消す">消す</button></div>`).join("")
-      || `<p class="empty">${q ? "見つかりませんでした。" : "一度記録したものが、ここに並びます。"}</p>`;
+    const q = norm($("hq").value).trim(), products = Object.entries(state.products || {}), codes = ctx.tab === "codes";
+    $("htabs").innerHTML = chip("history-tab", "foods", "記録したもの", !codes) + chip("history-tab", "codes", `バーコード登録（${products.length}）`, codes);
+    const rows = codes
+      ? products.filter(([c, p]) => norm(p.name).includes(q) || c.includes(q)).sort((a, b) => a[1].name.localeCompare(b[1].name, "ja"))
+        .map(([c, p]) => row("product", c, p.name, `<small>${esc([p.basis, `番号 ${c}`].filter(Boolean).join("　"))}</small>`, p.nut.e))
+      : Object.entries(state.foods).filter(([n]) => norm(n).includes(q)).sort((a, b) => b[1].last - a[1].last)
+        .map(([n, f]) => row("history", n, n, f.est ? ' <span class="est">推定</span>' : "", f.nut.e));
+    $("hlist").innerHTML = rows.slice(0, 200).join("")
+      || `<p class="empty">${q ? "見つかりませんでした。" : codes ? "「撮る」でバーコードを写して記録した商品が、ここに並びます。" : "一度記録したものが、ここに並びます。"}</p>`;
   };
   $("hq").addEventListener("input", draw);
-  ctx.draw = draw;
+  ctx.draw = draw; ctx.tab = "foods";
   draw();
 }
 
@@ -615,6 +622,12 @@ const ACT = {
   "entry-save": saveEntry,
   "entry-delete": () => { const { en } = ctx; commit(() => L.removeEntry(state, date, en.id), `${en.name} を消しました`); closeSheet(); },
   "history-pick": (n) => { const f = state.foods[n]; entrySheet({ mode: "new", en: { ...f, name: n, meal: defaultMeal(), r: 1 } }); },
+  "history-tab": (t) => { ctx.tab = t; ctx.draw(); },
+  "product-pick": (c) => entrySheet({ mode: "new", code: c, en: { ...L.getProduct(state, c), meal: defaultMeal(), r: 1 }, info: "登録済みの商品です。直して記録すると、登録の内容も変わります。" }),
+  "product-delete": (c, b) => {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "本当に消す"; return; }
+    commit(() => { delete state.products?.[c]; }); ctx.draw();
+  },
   "history-delete": (n) => { commit(() => { delete state.foods[n]; }); ctx.draw(); },
   "add-camera": scanSheet,
   "cam-label": (code) => labelSheet({ code }),
