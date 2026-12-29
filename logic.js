@@ -75,7 +75,7 @@ export function bentoNut(m, rice) {
 /* ---- その日の種類 ---- */
 export function dayKind(state, date) {
   const day = state.days[date];
-  if (day?.off === true) return "off";
+  if (day?.off === true) return "off"; // 以前あった「今日は休み」ボタンで付けた印
   if (day?.off === false) return "work";
   const m = state.menu[date];
   if (m) return m.off ? "menuoff" : "work";
@@ -112,8 +112,8 @@ function addBento(state, date, day) {
 }
 
 // まだ決まっていない枠だけを埋める。消した・変えた枠は sets に残るので戻らない
-// 昼を自分で記録してある日に、あとから弁当を重ねない（force は「出勤日にする」用）
-export function fillDay(state, date, force = false) {
+// 昼を自分で記録してある日に、あとから弁当を重ねない
+export function fillDay(state, date) {
   const day = getDay(state, date);
   if (!day.sets.b) {
     const set = state.breakfasts.find((x) => x.id === state.current.b) || state.breakfasts[0];
@@ -122,7 +122,7 @@ export function fillDay(state, date, force = false) {
   }
   if (isWork(state, date)) {
     if (!day.sets.p) addProtein(state, day, state.current.p);
-    if (!day.sets.l && hasBento(state, date) && (force || !day.entries.some((e) => e.meal === "l"))) addBento(state, date, day);
+    if (!day.sets.l && hasBento(state, date) && !day.entries.some((e) => e.meal === "l")) addBento(state, date, day);
   }
 }
 export function fillUpTo(state, today) {
@@ -158,13 +158,6 @@ export function chooseBento(state, date, on) {
   dropAuto(day, "l");
   day.sets.l = "none";
   if (on && hasBento(state, date)) addBento(state, date, day);
-}
-// 「今日は休み」と、その取り消し（出勤日にする）
-export function setOff(state, date, off) {
-  const day = getDay(state, date);
-  day.off = off;
-  for (const s of ["p", "l"]) { dropAuto(day, s); delete day.sets[s]; }
-  if (!off) fillDay(state, date, true);
 }
 export function removeEntry(state, date, id) {
   const day = getDay(state, date);

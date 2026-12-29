@@ -60,7 +60,7 @@ function refresh() {
 }
 
 /* ---------- メイン画面 ---------- */
-const KIND = { off: "休み", menuoff: "会社休み", weekend: "", holiday: "祝日", work: "" };
+const KIND = { off: "", menuoff: "会社休み", weekend: "", holiday: "祝日", work: "" };
 const chip = (act, id, label, on) => `<button type="button" class="chip" data-act="${act}" data-id="${esc(id)}" aria-pressed="${on}">${esc(label)}</button>`;
 const pct = (v, g) => (g > 0 ? Math.min(100, (v / g) * 100) : 0);
 const isOver = (n, v, g) => !n.reach && g > 0 && Number(L.fmt(n.k, v)) > Number(L.fmt(n.k, g));
@@ -112,7 +112,6 @@ function renderDay() {
     h += `<section class="meal"><h2>${m.label}<span>${L.fmt("e", L.totals(list).e)} kcal</span></h2>${chips ? `<div class="chips">${chips}</div>` : ""}${list.map(itemRow).join("") || (chips ? "" : '<p class="empty">まだ記録がありません</p>')}</section>`;
   }
   if (day.entries.length) h += `<div class="off">${day.done ? `<p class="empty">提出済みです。あとから直した分も、結果に反映されます。</p><div class="row"><button type="button" class="btn main" data-act="show-result">結果を見る</button><button type="button" class="btn" data-act="undone">提出を取り消す</button></div>` : `<button type="button" class="btn main wide" data-act="done">${md(date)}の記録を提出</button>`}</div>`;
-  if (started && !day.done) h += `<div class="off"><button type="button" class="btn wide" data-act="${work ? "off" : "on"}">${work ? `${date === today() ? "今日" : "この日"}は休み（プロテインと弁当を消す）` : "出勤日にする（プロテインと弁当を入れる）"}</button></div>`;
   $("main").innerHTML = h;
 }
 
@@ -616,8 +615,6 @@ const ACT = {
   breakfast: (id) => commit(() => L.chooseBreakfast(state, date, id, today()), id === "none" ? "朝食を消しました" : ""),
   protein: (id) => commit(() => L.chooseProtein(state, date, id, today()), id === "none" ? "プロテインを消しました" : ""),
   bento: (id) => commit(() => L.chooseBento(state, date, id === "on"), id === "on" ? "" : "弁当を消しました"),
-  off: () => commit(() => L.setOff(state, date, true), "休みにしました"),
-  on: () => commit(() => L.setOff(state, date, false), "出勤日にしました"),
   ratio: (id, b) => { $("en-r").value = id; if ($("en-g")) $("en-g").value = show((id / 100) * ctx.en.g); for (const c of b.parentElement.children) c.setAttribute("aria-pressed", c === b); },
   "entry-save": saveEntry,
   "entry-delete": () => { const { en } = ctx; commit(() => L.removeEntry(state, date, en.id), `${en.name} を消しました`); closeSheet(); },

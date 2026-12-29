@@ -53,10 +53,9 @@ test("パンの切り替えはパンだけ入れ替わり、翌日も同じパ�
   L.chooseBreakfast(s, T, "zen", "2026-12-29"); // 過去の日を直しても「前回」は変わらない
   assert.equal(s.current.b, "rye");
 });
-test("今日は休み → 取り消し", () => {
-  const s = fresh(); L.fillUpTo(s, T);
-  L.setOff(s, T, true); L.fillUpTo(s, T); assert.equal(autos(s, T), "bbbb");
-  L.setOff(s, T, false); assert.equal(autos(s, T), "bbbbpl");
+test("以前の「今日は休み」の印が残っていても、スイッチで入れられる", () => {
+  const s = fresh(); s.days[T] = { sets: {}, entries: [], off: true }; L.fillUpTo(s, T); assert.equal(autos(s, T), "bbbb");
+  L.chooseBento(s, T, true); L.chooseProtein(s, T, "gateau", T); L.fillUpTo(s, T); assert.equal(autos(s, T), "bbbblp");
 });
 test("献立の読み直しは、手で直した弁当を上書きしない", () => {
   const s = fresh(); L.fillUpTo(s, T);
