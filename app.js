@@ -9,7 +9,7 @@ const today = () => L.ymd(new Date());
 const md = (s) => { const d = L.toDate(s); return `${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）`; };
 const mealLabel = (k) => L.MEALS.find((m) => m.k === k).label;
 
-let view = "day", span = 7, metric = "e", rEnd = null, sel = null, half = false; // 結果タブの表示
+let view = "day", span = 7, metric = "e", rEnd = null, sel = null; // 結果タブの表示
 let state, cfg = null, meta = {}, date = today(), lastToday = today();
 let ctx = {};          // 開いているシートの作業用データ
 const tabs = "BroadcastChannel" in window ? new BroadcastChannel("meal-log") : null;
@@ -104,10 +104,8 @@ function renderDay() {
     if (meta.menuLaterOn !== today()) h += `<div class="note"><strong>${L.monthLabel(ym)}の弁当の献立を登録してください</strong><span>献立PDFを一度登録すると、載っている月の分は毎日自動で入ります。登録が遅れても、過ぎた日の分はあとから入ります。${cfg ? "" : "初回だけ、読み取りに使うAIのキーの設定があります。"}</span><div class="row"><button type="button" class="btn main" data-act="pick-file">献立PDFを選ぶ</button><button type="button" class="btn" data-act="menu-later">あとで</button></div></div>`;
   } else if (started && work && !state.menu[date] && !day.sets.l) h += `<div class="note"><span>この日の弁当は、登録した献立に載っていません。食べた場合は「話す」などで入れてください。</span></div>`;
   const wc = L.waterConf(state), w = L.waterOf(state, date);
-  h += `<section class="water"><h2>水分<span>${w}<small> / ${wc.goal}ml</small></span><span class="left">${w >= wc.goal ? "目標達成" : `あと${wc.goal - w}ml`}</span></h2>
-    <div class="bar"><i style="width:${pct(w, wc.goal)}%"></i></div>
-    <div class="chips">${wc.bottles.map((b) => `<button type="button" class="chip" data-act="water" data-id="${esc(b.id)}">${esc(b.name)} ${half ? Math.round(b.ml / 2) : b.ml}ml</button>`).join("")}${chip("water-half", "", "半分", half)}</div>
-    ${day.water?.length ? `<div class="drunk">${day.water.map((x) => `<button type="button" data-act="water-delete" data-id="${esc(x.id)}" aria-label="${esc(x.name)} ${x.ml}mlを消す">${esc(x.name)} ${x.ml}ml<span aria-hidden="true">×</span></button>`).join("")}</div>` : ""}</section>`;
+  h += `<section class="water"><div class="wrow"><button type="button" class="wnum" data-act="water-edit" aria-label="水分 ${w}ml。押すと合計を直せます"><b>水分</b><strong>${w}</strong><small>/ ${wc.goal}ml</small></button><button type="button" class="btn" data-act="water-add">＋${wc.step}ml</button></div>
+    <div class="bar"><i style="width:${pct(w, wc.goal)}%"></i></div></section>`;
   for (const m of L.MEALS) {
     const list = day.entries.filter((e) => e.meal === m.k);
     let chips = "";
@@ -495,9 +493,8 @@ function settingsSheet() {
     <h3>プロテインの味</h3>
     <div class="chips" style="padding:0">${state.proteins.map((p) => `<button type="button" class="chip" data-act="protein-edit" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join("")}</div>
     <h3>1日の目標</h3>${fields("go", state.goals)}
-    <h3>水分</h3><p>ボトルで飲んだ水とお茶だけを数えます。空の行に入れると、ボトルを足せます。名前と量を空にすると消えます。</p>
-    <label>1日の目標（ml）<input id="wa-goal" inputmode="numeric" value="${esc(L.waterConf(state).goal)}"></label>
-    ${[...L.waterConf(state).bottles, {}].map((b, i) => `<div class="row"><label>ボトル<input id="wb${i}-name" value="${esc(b.name)}" autocomplete="off"></label><label>量（ml）<input id="wb${i}-ml" inputmode="numeric" value="${esc(b.ml)}"></label></div>`).join("")}
+    <h3>水分</h3><p>ボトルで飲んだ水とお茶だけを数えます。</p>
+    <div class="fields"><label>1日の目標（ml）<input id="wa-goal" inputmode="numeric" value="${L.waterConf(state).goal}"></label><label>1回に足す量（ml）<input id="wa-step" inputmode="numeric" value="${L.waterConf(state).step}"></label></div>
     <h3>弁当のご飯</h3><p>おかずに足す値です。食物繊維は推定です。</p>
     <div class="fields">${[["e", "カロリー（kcal）"], ["p", "たんぱく質（g）"], ["f", "脂質（g）"], ["b", "食物繊維（g）"], ["n", "塩分（g）"]].map(([k, l]) => `<label>${l}<input id="ri-${k}" inputmode="decimal" value="${esc(show(state.rice[k]))}"></label>`).join("")}</div>
     <div class="sticky"><button type="button" class="btn main" data-act="settings-save">設定を保存</button></div>`);
@@ -505,16 +502,9 @@ function settingsSheet() {
 function saveSettings() {
   const goals = readFields("go"), rice = {};
   for (const k of ["e", "p", "f", "b", "n"]) rice[k] = readNum(`ri-${k}`, "弁当のご飯") ?? 0;
-  const old = L.waterConf(state).bottles, bottles = [], goal = readNum("wa-goal", "水分の目標");
-  if (!goal) throw new Error("水分の目標を入れてください。");
-  for (let i = 0; $(`wb${i}-name`); i++) {
-    const name = $(`wb${i}-name`).value.trim().slice(0, 20), ml = readNum(`wb${i}-ml`, "ボトルの量");
-    if (!name && !ml) continue;
-    if (!name || !ml) throw new Error("ボトルは、名前と量の両方を入れてください。");
-    bottles.push({ id: old[i]?.id || L.uid(), name, ml: Math.round(ml) });
-  }
-  if (!bottles.length) throw new Error("ボトルを1つ以上残してください。");
-  commit(() => { state.goals = goals; state.rice = rice; state.water = { goal: Math.round(goal), bottles }; }, "保存しました");
+  const goal = Math.round(readNum("wa-goal", "水分の目標") || 0), step = Math.round(readNum("wa-step", "1回に足す量") || 0);
+  if (!goal || !step) throw new Error("水分の目標と、1回に足す量を入れてください。");
+  commit(() => { state.goals = goals; state.rice = rice; state.water = { goal, step }; }, "保存しました");
   closeSheet();
 }
 function keySheet(msg) {
@@ -613,7 +603,7 @@ async function backup() {
 const find = (id) => state.days[date]?.entries.find((e) => e.id === id);
 let picking = false; // ファイルを選んでいる間は、更新による読み直しをしない
 const pick = (id) => { picking = true; $(id).click(); };
-const go = (d) => { half = false; view = "day"; date = d; render(); window.scrollTo(0, 0); };
+const go = (d) => { view = "day"; date = d; render(); window.scrollTo(0, 0); };
 const ACT = {
   prev: () => go(L.addDays(date, -1)),
   next: () => { if (date < today()) go(L.addDays(date, 1)); },
@@ -634,9 +624,14 @@ const ACT = {
   edit: (id) => { const en = find(id); if (en) entrySheet({ mode: "edit", en }); },
   breakfast: (id) => commit(() => L.chooseBreakfast(state, date, id, today()), id === "none" ? "朝食を消しました" : ""),
   protein: (id) => commit(() => L.chooseProtein(state, date, id, today()), id === "none" ? "プロテインを消しました" : ""),
-  water: (id) => { const h = half, b = L.waterConf(state).bottles.find((x) => x.id === id); half = false; commit(() => L.addWater(state, date, id, h), `${b.name}${h ? " 半分" : ""} ${Math.round(b.ml * (h ? 0.5 : 1))}mlを記録しました`); },
-  "water-half": () => { half = !half; render(); },
-  "water-delete": (id) => commit(() => L.removeWater(state, date, id), "水分の記録を消しました"),
+  "water-add": () => { const { step } = L.waterConf(state); commit(() => L.addWater(state, date, step), `水分を${step}ml足しました`); },
+  "water-edit": () => {
+    openSheet(`${md(date)}の水分`, `<label>この日の合計（ml）<input id="wa-total" inputmode="numeric" value="${L.waterOf(state, date)}"></label>
+      <div class="chips" style="padding:0">${[-500, -250, 250, 500].map((v) => `<button type="button" class="chip" data-act="water-step" data-id="${v}">${v > 0 ? "＋" : "−"}${Math.abs(v)}</button>`).join("")}</div>
+      <div class="sticky"><button type="button" class="btn main" data-act="water-save">保存</button></div>`);
+  },
+  "water-step": (v) => { $("wa-total").value = Math.max(0, (readNum("wa-total", "合計") || 0) + Number(v)); },
+  "water-save": () => { const ml = Math.round(readNum("wa-total", "合計") || 0); commit(() => L.setWater(state, date, ml), `水分を${ml}mlにしました`); closeSheet(); },
   bento: (id) => commit(() => L.chooseBento(state, date, id === "on"), id === "on" ? "" : "弁当を消しました"),
   ratio: (id, b) => { $("en-r").value = id; if ($("en-g")) $("en-g").value = show((id / 100) * ctx.en.g); for (const c of b.parentElement.children) c.setAttribute("aria-pressed", c === b); },
   "entry-save": saveEntry,

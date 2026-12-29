@@ -169,17 +169,13 @@ export function removeEntry(state, date, id) {
 }
 
 /* ---- 水分（ボトルで飲んだ水・お茶だけ） ---- */
-const WATER_DEFAULT = { goal: 2000, bottles: [{ id: "pet", name: "ペットボトル", ml: 500 }, { id: "my", name: "マイボトル", ml: 500 }] };
-export const waterConf = (state) => state.water || WATER_DEFAULT;
+export function waterConf(state) {
+  const w = state.water || {};
+  return { goal: w.goal || 2000, step: w.step || 500 }; // step: ボタン1回で足す量
+}
 export const waterOf = (state, date) => (state.days[date]?.water || []).reduce((s, x) => s + x.ml, 0);
-export function addWater(state, date, bottleId, half) {
-  const b = waterConf(state).bottles.find((x) => x.id === bottleId);
-  if (b) (getDay(state, date).water ??= []).push({ id: uid(), name: b.name + (half ? " 半分" : ""), ml: Math.round(b.ml * (half ? 0.5 : 1)) });
-}
-export function removeWater(state, date, id) {
-  const day = getDay(state, date);
-  day.water = (day.water || []).filter((x) => x.id !== id);
-}
+export function addWater(state, date, ml) { (getDay(state, date).water ??= []).push({ ml }); }
+export function setWater(state, date, ml) { getDay(state, date).water = ml > 0 ? [{ ml }] : []; }
 // 水分を記録し始めた日。それより前は「0ml」ではなく「記録なし」
 export const waterStart = (state) => Object.keys(state.days).filter((d) => state.days[d].water?.length).sort()[0] || null;
 
@@ -351,7 +347,7 @@ export function checkState(raw) {
   if (!raw.breakfasts.every((s) => Array.isArray(s.items) && s.items.every((i) => okNut(i.nut)))) return null;
   if (!raw.proteins.every((p) => okNut(p.nut))) return null;
   if (raw.products !== undefined && (!obj(raw.products) || !Object.entries(raw.products).every(([k, p]) => /^\d{8,13}$/.test(k) && obj(p) && okNut(p.nut)))) return null;
-  if (raw.water !== undefined && !(obj(raw.water) && toNum(raw.water.goal) != null && Array.isArray(raw.water.bottles) && raw.water.bottles.every((b) => obj(b) && toNum(b.ml) != null))) return null;
+  if (raw.water !== undefined && !(obj(raw.water) && toNum(raw.water.goal) != null)) return null;
   for (const [d, day] of Object.entries(raw.days)) {
     if (day?.water !== undefined && !(Array.isArray(day.water) && day.water.every((x) => obj(x) && toNum(x.ml) != null))) return null;
     if (!isYmd(d) || !obj(day.sets) || !Array.isArray(day.entries)) return null;

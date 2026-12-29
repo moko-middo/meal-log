@@ -102,15 +102,17 @@ test("成分表示の読み取り結果", () => {
   assert.match(L.labelFromAI({ ...raw, fat: -1 }).warn, /脂質/); assert.match(L.labelFromAI({ ...raw, fat: 2 }).warn, /合わない/);
   assert.equal(L.labelFromAI({ ...raw, kcal: -1 }), null);
 });
-test("水分：半分・削除・記録を始める前の日は平均に入れない", () => {
+test("水分：足す・直す・記録を始める前の日は平均に入れない", () => {
   const s = fresh({}, "2026-12-26"); L.fillUpTo(s, T);
   for (const d of ["2026-12-26", "2026-12-27", T]) L.setDone(s, d, true);
   assert.equal(L.summarize(s, T, 7).avgW, null);
-  L.addWater(s, "2026-12-27", "pet", false); L.addWater(s, "2026-12-27", "my", true);
+  L.addWater(s, "2026-12-27", 500); L.addWater(s, "2026-12-27", 250);
   assert.equal(L.waterOf(s, "2026-12-27"), 750);
   const r = L.summarize(s, T, 7); assert.deepEqual(r.days.slice(4).map((d) => d.w), [null, 750, 0]); assert.equal(r.avgW, 375);
   assert.ok(L.checkState(L.clone(s)));
-  L.removeWater(s, "2026-12-27", s.days["2026-12-27"].water[0].id); assert.equal(L.waterOf(s, "2026-12-27"), 250);
+  L.setWater(s, "2026-12-27", 300); assert.equal(L.waterOf(s, "2026-12-27"), 300);
+  L.setWater(s, "2026-12-27", 0); assert.equal(L.waterStart(s), null);
+  s.water = { goal: 1800, bottles: [{ id: "pet", ml: 500 }] }; assert.deepEqual(L.waterConf(s), { goal: 1800, step: 500 }); // 前の版の設定
 });
 test("登録済みの月", () => {
   const s = fresh({ "2027-01-06": M(), "2026-12-28": M(), "2027-01-04": { off: true } });
