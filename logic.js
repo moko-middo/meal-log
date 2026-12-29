@@ -10,6 +10,7 @@ export const NUTS = [
   { k: "b", label: "食物繊維", unit: "g", digits: 1, reach: true },
   { k: "n", label: "塩分", unit: "g", digits: 2 },
 ];
+export const WATER = { k: "w", label: "水分", unit: "ml", digits: 0, reach: true };
 export const MEALS = [
   { k: "b", label: "朝食" },
   { k: "l", label: "昼食" },
@@ -60,7 +61,7 @@ export function totals(entries) {
   for (const en of entries) { const v = scaled(en); for (const { k } of NUTS) t[k] += v[k]; }
   return t;
 }
-export const fmt = (k, v) => v.toFixed(NUTS.find((n) => n.k === k).digits);
+export const fmt = (k, v) => v.toFixed([...NUTS, WATER].find((n) => n.k === k).digits);
 const round = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 
 // 炭水化物は献立に載っていないので、カロリーから逆算（4・9・4 kcal/g）
@@ -167,6 +168,21 @@ export function removeEntry(state, date, id) {
   if (en.auto && !day.entries.some((e) => e.auto === en.auto)) day.sets[en.auto] = "none";
 }
 
+/* ---- 水分（ボトルで飲んだ水・お茶だけ） ---- */
+const WATER_DEFAULT = { goal: 2000, bottles: [{ id: "pet", name: "ペットボトル", ml: 500 }, { id: "my", name: "マイボトル", ml: 500 }] };
+export const waterConf = (state) => state.water || WATER_DEFAULT;
+export const waterOf = (state, date) => (state.days[date]?.water || []).reduce((s, x) => s + x.ml, 0);
+export function addWater(state, date, bottleId, half) {
+  const b = waterConf(state).bottles.find((x) => x.id === bottleId);
+  if (b) (getDay(state, date).water ??= []).push({ id: uid(), name: b.name + (half ? " 半分" : ""), ml: Math.round(b.ml * (half ? 0.5 : 1)) });
+}
+export function removeWater(state, date, id) {
+  const day = getDay(state, date);
+  day.water = (day.water || []).filter((x) => x.id !== id);
+}
+// 水分を記録し始めた日。それより前は「0ml」ではなく「記録なし」
+export const waterStart = (state) => Object.keys(state.days).filter((d) => state.days[d].water?.length).sort()[0] || null;
+
 /* ---- 提出と結果 ---- */
 export function setDone(state, date, done) {
   const day = getDay(state, date);
@@ -180,13 +196,15 @@ export function pfc(t) {
 }
 // end までの n 日間。平均は提出した日だけで出す
 export function summarize(state, end, n) {
+  const from = waterStart(state);
   const days = Array.from({ length: n }, (_, i) => {
     const date = addDays(end, i - n + 1), done = isDone(state, date);
-    return { date, done, t: done ? totals(state.days[date].entries) : null };
+    return { date, done, t: done ? totals(state.days[date].entries) : null, w: done && from && date >= from ? waterOf(state, date) : null };
   });
   const got = days.filter((d) => d.done);
   const avg = got.length ? Object.fromEntries(NUTS.map(({ k }) => [k, got.reduce((s, d) => s + d.t[k], 0) / got.length])) : null;
-  return { days, count: got.length, avg };
+  const wet = got.filter((d) => d.w != null);
+  return { days, count: got.length, avg, avgW: wet.length ? wet.reduce((s, d) => s + d.w, 0) / wet.length : null };
 }
 
 /* ---- 記録と履歴 ---- */
@@ -333,7 +351,9 @@ export function checkState(raw) {
   if (!raw.breakfasts.every((s) => Array.isArray(s.items) && s.items.every((i) => okNut(i.nut)))) return null;
   if (!raw.proteins.every((p) => okNut(p.nut))) return null;
   if (raw.products !== undefined && (!obj(raw.products) || !Object.entries(raw.products).every(([k, p]) => /^\d{8,13}$/.test(k) && obj(p) && okNut(p.nut)))) return null;
+  if (raw.water !== undefined && !(obj(raw.water) && toNum(raw.water.goal) != null && Array.isArray(raw.water.bottles) && raw.water.bottles.every((b) => obj(b) && toNum(b.ml) != null))) return null;
   for (const [d, day] of Object.entries(raw.days)) {
+    if (day?.water !== undefined && !(Array.isArray(day.water) && day.water.every((x) => obj(x) && toNum(x.ml) != null))) return null;
     if (!isYmd(d) || !obj(day.sets) || !Array.isArray(day.entries)) return null;
     if (!day.entries.every((e) => okNut(e.nut) && MEAL_KEYS.includes(e.meal))) return null;
   }

@@ -15,6 +15,7 @@
   --soft: light-dark(#f6f3ee, #24221f);
   --over: light-dark(#a3573f, #dca08c);
   --over-soft: light-dark(#f5e6df, #43302a);
+  --water: light-dark(#8badc0, #7a9bb0);
   --mark: light-dark(#6f9580, #7d9c88);
   --mark-over: light-dark(#c07d65, #c98a74);
   --over-bar: light-dark(#d3a08d, #a8705d);
@@ -53,6 +54,11 @@ header { background: var(--top); color: var(--top-ink); padding-top: env(safe-ar
 
 /* 食事 */
 .note { background: var(--soft); border-radius: 14px; padding: 14px; margin-top: 16px; display: grid; gap: 10px; }
+.water { padding-top: 18px; }
+.water h2 { display: flex; align-items: baseline; gap: 10px; font-size: 17px; font-weight: 600; padding-bottom: 6px; font-variant-numeric: tabular-nums; }
+.water h2 small { font-size: 13px; font-weight: 500; color: var(--muted); } .water .left { margin-left: auto; font-size: 14px; font-weight: 500; color: var(--muted); }
+.water .bar i { background: var(--water); }
+.drunk { display: flex; flex-wrap: wrap; gap: 0 14px; padding-top: 4px; } .drunk button { background: none; border: 0; padding: 0; min-height: 44px; font-size: 13px; color: var(--muted); } .drunk span { padding-left: 6px; font-size: 16px; }
 .meal { padding-top: 20px; }
 .meal > h2 { display: flex; justify-content: space-between; align-items: baseline; font-size: 17px; font-weight: 600; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
 .meal > h2 span { font-variant-numeric: tabular-nums; }
