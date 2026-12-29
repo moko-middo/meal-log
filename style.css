@@ -71,7 +71,7 @@ header { background: var(--top); color: var(--top-ink); padding-top: env(safe-ar
 .bottom { position: fixed; inset: auto 0 0; background: var(--bg); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
 .dock[hidden] { display: none; }
 .dock { padding: 10px 16px 6px; display: flex; gap: 8px; justify-content: center; }
-.dock .btn { flex: 1; max-width: 180px; } .dock .main { flex: 1.5; max-width: 264px; }
+.dock .btn { flex: 1; max-width: 160px; padding-inline: 4px; white-space: nowrap; }
 .btn { min-height: 48px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--bg); padding: 8px 14px; font-weight: 600; }
 .btn.main { background: var(--main); color: var(--on-main); border-color: var(--main); }
 .btn.danger { color: var(--over); }
@@ -129,6 +129,10 @@ textarea { min-height: 110px; resize: vertical; }
 .day .fields { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; } .day input { padding-inline: 8px; } .day label { font-size: 13px; }
 .day .err { color: var(--over); }
 .sticky { position: sticky; bottom: 0; background: var(--bg); padding-block: 10px calc(16px + env(safe-area-inset-bottom)); display: flex; gap: 8px; } .sticky > * { flex: 1; }
+.cam { position: relative; border-radius: 14px; overflow: hidden; background: #2b2926; aspect-ratio: 4 / 3; }
+.cam video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cam::after { content: ""; position: absolute; inset: 28% 10%; border: 2px solid #fdfcfa; border-radius: 12px; opacity: .85; pointer-events: none; }
+.cam.label::after { inset: 6%; }
 ol { margin: 0; padding-left: 22px; font-size: 15px; } a { color: inherit; }
 .listening { background: var(--over-soft) !important; color: var(--over) !important; border-color: var(--over-soft) !important; }
 

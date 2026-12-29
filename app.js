@@ -102,7 +102,7 @@ function renderDay() {
   const ym = date.slice(0, 7), months = L.menuMonths(state);
   if (started && !months.includes(ym)) {
     if (meta.menuLaterOn !== today()) h += `<div class="note"><strong>${L.monthLabel(ym)}の弁当の献立を登録してください</strong><span>献立PDFを一度登録すると、載っている月の分は毎日自動で入ります。登録が遅れても、過ぎた日の分はあとから入ります。${cfg ? "" : "初回だけ、読み取りに使うAIのキーの設定があります。"}</span><div class="row"><button type="button" class="btn main" data-act="pick-file">献立PDFを選ぶ</button><button type="button" class="btn" data-act="menu-later">あとで</button></div></div>`;
-  } else if (started && work && !state.menu[date] && !day.sets.l) h += `<div class="note"><span>この日の弁当は、登録した献立に載っていません。食べた場合は「話して記録」などで入れてください。</span></div>`;
+  } else if (started && work && !state.menu[date] && !day.sets.l) h += `<div class="note"><span>この日の弁当は、登録した献立に載っていません。食べた場合は「話す」などで入れてください。</span></div>`;
   for (const m of L.MEALS) {
     const list = day.entries.filter((e) => e.meal === m.k);
     let chips = "";
@@ -183,7 +183,7 @@ function toast(msg, action, fn) {
 }
 const sheet = $("sheet");
 function openSheet(title, html, c = {}) {
-  stopVoice();
+  stopVoice(); stopCamera();
   ctx = c;
   $("sheetTitle").textContent = title;
   $("sheetBody").innerHTML = html;
@@ -192,7 +192,7 @@ function openSheet(title, html, c = {}) {
 }
 const closeSheet = () => sheet.close();
 // close は遅れて届くので、続けて別のシートを開いていたら何もしない
-sheet.addEventListener("close", () => { if (sheet.open) return; stopVoice(); ctx = {}; });
+sheet.addEventListener("close", () => { if (sheet.open) return; stopVoice(); stopCamera(); ctx = {}; });
 sheet.addEventListener("click", (e) => { if (e.target === sheet) closeSheet(); });
 function showErr(msg) {
   let p = $("sheetErr");
@@ -226,26 +226,34 @@ const readName = (id) => { const v = $(id).value.trim(); if (!v) { $(id).focus()
 const defaultMeal = () => (date === today() ? L.mealByHour(new Date().getHours()) : "d");
 
 /* ---------- 1品の追加・編集 ---------- */
-function entrySheet({ mode, en }) {
+function entrySheet({ mode, en, code, info, warn }) {
   const auto = mode === "edit" && (en.auto === "b" || en.auto === "p");
   openSheet(mode === "edit" ? "記録を直す" : `${md(date)}に記録`, `
+    ${info ? `<p>${esc(info)}</p>` : ""}${warn ? `<p class="err">${esc(warn)}</p>` : ""}
     <label>名前<input id="en-name" value="${esc(en.name)}" autocomplete="off"></label>
     ${en.note ? `<p>${esc(en.note)}</p>` : ""}
     ${mealSelect("en-meal", en.meal)}
-    <label>食べた量（%）<input id="en-r" inputmode="decimal" value="${esc(show((en.r ?? 1) * 100))}"></label>
+    <div class="row"><label>食べた量（%）<input id="en-r" inputmode="decimal" value="${esc(show((en.r ?? 1) * 100))}"></label>${en.g ? `<label>重さ（g・ml）<input id="en-g" inputmode="decimal" value="${esc(show((en.r ?? 1) * en.g))}"></label>` : ""}</div>
     <div class="chips" style="padding:0">${[25, 50, 75, 100, 150, 200].map((v) => chip("ratio", v, `${v}%`, Math.round((en.r ?? 1) * 100) === v)).join("")}</div>
-    <h3>100%のときの成分</h3>
+    <h3>${en.basis ? `${esc(en.basis)}の成分` : `100%${en.g ? `（${show(en.g)}g）` : ""}のときの成分`}</h3>
+    ${en.part ? "<p>食物繊維（と糖質）は表示がないため推定です。</p>" : ""}
     ${fields("en", en.nut)}
     ${auto ? `<label class="check"><input type="checkbox" id="en-default"> 次からもこの内容にする</label>` : ""}
-    <div class="sticky">${mode === "edit" ? '<button type="button" class="btn danger" data-act="entry-delete">削除</button>' : ""}<button type="button" class="btn main" data-act="entry-save">${mode === "edit" ? "保存" : "記録"}</button></div>`, { mode, en });
+    <div class="sticky">${mode === "edit" ? '<button type="button" class="btn danger" data-act="entry-delete">削除</button>' : ""}<button type="button" class="btn main" data-act="entry-save">${mode === "edit" ? "保存" : "記録"}</button></div>${code ? `<button type="button" class="btn" data-act="cam-label" data-id="${code}">成分表示を撮り直す</button>` : ""}`, { mode, en, code });
+  if (!en.name) $("en-name").focus();
 }
 function saveEntry() {
-  const { mode, en } = ctx;
+  const { mode, en, code } = ctx;
   const name = readName("en-name"), meal = $("en-meal").value, pctv = readNum("en-r", "食べた量");
   if (!pctv) throw new Error("食べた量を入れてください。");
+  const target = date;
   const nut = readFields("en"), r = pctv / 100;
   if (mode === "new") {
-    commit(() => L.addEntry(state, date, { meal, name, nut, r, est: !!en.est }), `${name} を記録しました`);
+    const same = L.NUTS.every(({ k }) => Math.abs((en.nut[k] || 0) - nut[k]) < 0.006), part = same && en.part;
+    commit(() => {
+      L.addEntry(state, target, { meal, name, nut, r, est: !!en.est, g: en.g, part });
+      if (code) L.setProduct(state, code, { name, nut, basis: en.basis, g: en.g, part });
+    }, `${name} を記録しました`);
   } else {
     const asDefault = $("en-default")?.checked;
     commit(() => {
@@ -346,11 +354,106 @@ function saveDraft() {
   closeSheet();
 }
 
+/* ---------- 撮って記録（バーコード・成分表示） ---------- */
+let stream = null, scanTimer = 0;
+function stopCamera() { clearTimeout(scanTimer); stream?.getTracks().forEach((t) => t.stop()); stream = null; }
+async function startCamera(my) {
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error("このブラウザではカメラを使えません。");
+  let s;
+  try {
+    s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1440 } } });
+  } catch (e) {
+    throw new Error(e.name === "NotAllowedError" ? "カメラが許可されていません。Chromeのサイト設定でカメラを許可してください。" : "カメラを開けませんでした。ほかのアプリがカメラを使っていないか確認してください。");
+  }
+  if (ctx !== my || !sheet.open) { s.getTracks().forEach((t) => t.stop()); return null; }
+  stopCamera(); stream = s;
+  const v = $("camv");
+  v.srcObject = s;
+  await v.play().catch(() => {});
+  return ctx === my ? v : null;
+}
+async function barcodeDetector() {
+  try {
+    const all = await BarcodeDetector.getSupportedFormats(), formats = ["ean_13", "ean_8", "upc_a"].filter((f) => all.includes(f));
+    return formats.includes("ean_13") ? new BarcodeDetector({ formats }) : null;
+  } catch { return null; }
+}
+async function scanSheet() {
+  openSheet("撮って記録", `<div class="cam"><video id="camv" muted playsinline></video></div>
+    <p id="scanMsg">商品のバーコードを枠の中に写してください。</p>
+    <button type="button" class="btn main" data-act="cam-label">バーコードなしで成分表示を撮る</button>
+    <details><summary>バーコードの番号を手で入れる</summary><div class="row" style="align-items:end"><label>番号<input id="code" inputmode="numeric" autocomplete="off"></label><button type="button" class="btn" data-act="code-ok">さがす</button></div></details>`, { scan: true });
+  const my = ctx, det = await barcodeDetector();
+  if (ctx !== my) return;
+  if (!det) { $("scanMsg").textContent = "このブラウザではバーコードを読み取れません。番号を手で入れるか、成分表示を撮ってください。"; return; }
+  const v = await startCamera(my);
+  if (!v) return;
+  let last = "";
+  const tick = async () => {
+    if (ctx !== my || !stream) return;
+    const code = (await det.detect(v).catch(() => [])).map((x) => x.rawValue).find(L.validCode);
+    if (ctx !== my) return;
+    // 2回続けて同じ番号なら確定
+    if (code && code === last) { navigator.vibrate?.(60); gotCode(code); return; }
+    last = code || "";
+    scanTimer = setTimeout(tick, 150);
+  };
+  tick();
+}
+function gotCode(code) {
+  const p = L.getProduct(state, code);
+  if (p) { entrySheet({ mode: "new", code, en: { ...p, meal: defaultMeal(), r: 1 }, info: "登録済みの商品です。" }); return; }
+  if (cfg) { labelSheet({ code, msg: "初めての商品です。続けて、栄養成分表示を撮ってください。次からはバーコードだけで出ます。" }); return; }
+  entrySheet({ mode: "new", code, en: { name: "", meal: defaultMeal(), nut: {}, r: 1 }, info: "初めての商品です。成分を入れると、次からはバーコードだけで出ます。AIのキーを設定すると、撮るだけで読み取れます。" });
+}
+// code: ひもづけるバーコード、protein: プロテインの味の追加から来たとき
+async function labelSheet({ code, protein, msg }) {
+  if (!cfg) { keySheet("成分表示の読み取りには、AIのキーが必要です。"); return; }
+  openSheet("成分表示を撮る", `<p>${esc(msg || "栄養成分表示が枠いっぱいに、はっきり写るようにしてください。")}</p>
+    <div class="cam label"><video id="camv" muted playsinline></video></div>
+    <button type="button" class="btn main" id="shot" data-act="shot" disabled>撮る</button>
+    <button type="button" class="btn" data-act="pick-photo">カメラアプリの写真を使う</button>
+    ${protein ? "" : '<button type="button" class="btn" data-act="label-manual">手で入力する</button>'}`, { code, protein });
+  if (await startCamera(ctx)) $("shot").disabled = false;
+}
+function toJpeg(src, w, h) {
+  const k = Math.min(1, 2000 / Math.max(w, h)), c = document.createElement("canvas");
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext("2d").drawImage(src, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.88).split(",")[1];
+}
+async function photoPicked(file) {
+  const { code, protein } = ctx;
+  let img;
+  try { img = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch { throw new Error("写真を開けませんでした。"); }
+  await readLabel(toJpeg(img, img.width, img.height), { code, protein });
+}
+async function readLabel(jpeg, from) {
+  openSheet("成分表示を読み取っています", "<p>数秒かかります。この画面のまま待ってください。</p>", { ...from, jpeg });
+  const my = ctx;
+  let r, err;
+  try { r = L.labelFromAI(await withModels((c) => AI.readLabel(c, jpeg))); if (!r) err = "成分表示を読み取れませんでした。明るい所で、近づけて撮り直してください。"; } catch (e) { err = e.message; }
+  if (ctx !== my) return;
+  if (err) {
+    openSheet("読み取れませんでした", `<p class="err">${esc(err)}</p><button type="button" class="btn main" data-act="label-again">撮り直す</button><button type="button" class="btn" data-act="label-retry">同じ写真でもう一度</button>${from.protein ? "" : '<button type="button" class="btn" data-act="label-manual">手で入力する</button>'}`, { ...from, jpeg });
+    return;
+  }
+  if (from.protein) {
+    // プロテインは1食30gでそろえる
+    const k = r.g ? 30 / r.g : 1, nut = Object.fromEntries(L.NUTS.map((n) => [n.k, r.nut[n.k] * k]));
+    proteinSheet(null, { name: r.name, nut }, [r.g ? (r.g !== 30 && `${show(r.g)}gあたりの表示を、30g分に直しました。`) : `「${r.basis || "単位不明"}」の数字です。1食30g分か確認してください。`, r.warn].filter(Boolean).join(""));
+    return;
+  }
+  entrySheet({ mode: "new", code: from.code, en: { ...r, meal: defaultMeal(), r: 1 }, info: "読み取った数字を、表示と見比べてください。", warn: r.warn });
+}
+
 /* ---------- プロテインの味 ---------- */
-function proteinSheet(p) {
+function proteinSheet(p, read, warn) {
+  const v = p || read;
   openSheet(p ? "プロテインを直す" : "プロテインの味を追加", `
-    <label>味の名前<input id="pr-name" value="${esc(p?.name)}" autocomplete="off"></label>
-    <p>袋の成分表示から、1食30g分の数字を入れてください。</p>${fields("pr", p?.nut)}
+    <label>味の名前<input id="pr-name" value="${esc(v?.name)}" autocomplete="off"></label>
+    ${p ? "" : '<button type="button" class="btn" data-act="protein-photo">袋の成分表示を撮って読み取る</button>'}${warn ? `<p class="err">${esc(warn)}</p>` : ""}
+    <p>袋の成分表示から、1食30g分の数字を入れてください。</p>${fields("pr", v?.nut)}
     <div class="sticky">${p && state.proteins.length > 1 ? '<button type="button" class="btn danger" data-act="protein-delete">削除</button>' : ""}<button type="button" class="btn main" data-act="protein-save">${p ? "保存" : "追加して、この日に入れる"}</button></div>`, { p });
 }
 function saveProtein() {
@@ -508,11 +611,20 @@ const ACT = {
   bento: (id) => commit(() => L.chooseBento(state, date, id === "on"), id === "on" ? "" : "弁当を消しました"),
   off: () => commit(() => L.setOff(state, date, true), "休みにしました"),
   on: () => commit(() => L.setOff(state, date, false), "出勤日にしました"),
-  ratio: (id, b) => { $("en-r").value = id; for (const c of b.parentElement.children) c.setAttribute("aria-pressed", c === b); },
+  ratio: (id, b) => { $("en-r").value = id; if ($("en-g")) $("en-g").value = show((id / 100) * ctx.en.g); for (const c of b.parentElement.children) c.setAttribute("aria-pressed", c === b); },
   "entry-save": saveEntry,
   "entry-delete": () => { const { en } = ctx; commit(() => L.removeEntry(state, date, en.id), `${en.name} を消しました`); closeSheet(); },
-  "history-pick": (n) => { const f = state.foods[n]; entrySheet({ mode: "new", en: { name: n, meal: defaultMeal(), nut: f.nut, est: f.est, r: 1 } }); },
+  "history-pick": (n) => { const f = state.foods[n]; entrySheet({ mode: "new", en: { ...f, name: n, meal: defaultMeal(), r: 1 } }); },
   "history-delete": (n) => { commit(() => { delete state.foods[n]; }); ctx.draw(); },
+  "add-camera": scanSheet,
+  "cam-label": (code) => labelSheet({ code }),
+  "code-ok": () => { const c = $("code").value.normalize("NFKC").replace(/\D/g, ""); if (!L.validCode(c)) throw new Error("番号が違うようです。バーコードの下の数字を全部入れてください。"); gotCode(c); },
+  shot: async () => { const v = $("camv"); if (!v.videoWidth) throw new Error("カメラの準備中です。もう一度押してください。"); const { code, protein } = ctx; await readLabel(toJpeg(v, v.videoWidth, v.videoHeight), { code, protein }); },
+  "pick-photo": () => pick("photoFile"),
+  "label-again": () => labelSheet({ code: ctx.code, protein: ctx.protein }),
+  "label-retry": () => readLabel(ctx.jpeg, { code: ctx.code, protein: ctx.protein }),
+  "label-manual": () => entrySheet({ mode: "new", code: ctx.code, en: { name: "", meal: defaultMeal(), nut: {}, r: 1 } }),
+  "protein-photo": () => labelSheet({ protein: true, msg: "プロテインの袋の栄養成分表示を撮ってください。" }),
   mic: voice, estimate: (_, b) => runEstimate(b),
   "draft-remove": (i) => $(`dr${i}`).remove(), "draft-save": saveDraft,
   "protein-new": () => proteinSheet(), "protein-edit": (id) => proteinSheet(state.proteins.find((p) => p.id === id)),
@@ -533,13 +645,18 @@ document.addEventListener("click", async (e) => {
   try { await ACT[b.dataset.act]?.(b.dataset.id, b); } catch (err) { if (sheet.open) showErr(err.message); else toast(err.message); }
 });
 sheet.addEventListener("input", (e) => {
-  if (e.target.id === "en-r") for (const c of sheet.querySelectorAll('[data-act="ratio"]')) c.setAttribute("aria-pressed", c.dataset.id === e.target.value.trim());
+  if (e.target.id === "en-g" || (e.target.id === "en-r" && $("en-g"))) {
+    const v = Number(e.target.value.normalize("NFKC")), g = ctx.en.g;
+    if (Number.isFinite(v)) { if (e.target.id === "en-g") $("en-r").value = show((v / g) * 100); else $("en-g").value = show((v / 100) * g); }
+  }
+  if (e.target.id === "en-r" || e.target.id === "en-g") for (const c of sheet.querySelectorAll('[data-act="ratio"]')) c.setAttribute("aria-pressed", c.dataset.id === $("en-r").value.trim());
 });
-for (const id of ["file", "restoreFile"]) {
-  $(id).addEventListener("change", async (e) => { const f = e.target.files[0]; if (f) await handleFile(f); e.target.value = ""; picking = false; });
-  $(id).addEventListener("cancel", () => { picking = false; });
+for (const id of ["file", "restoreFile", "photoFile"]) {
+  $(id).addEventListener("change", async (e) => { const f = e.target.files[0]; try { if (f) await (id === "photoFile" ? photoPicked(f) : handleFile(f)); } catch (err) { showErr(err.message); } e.target.value = ""; picking = false; });
+  $(id).addEventListener("cancel", () => { picking = false; if (id === "photoFile" && sheet.open && !stream) labelSheet({ code: ctx.code, protein: ctx.protein }).catch((e) => showErr(e.message)); });
 }
 document.addEventListener("visibilitychange", () => {
+  if (document.hidden && stream) { stopCamera(); if (!picking) closeSheet(); } // 画面を離れたらカメラを止める
   if (document.hidden || !state) return;
   reload();
   if (!picking) navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});

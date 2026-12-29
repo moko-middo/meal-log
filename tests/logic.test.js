@@ -92,6 +92,17 @@ test("昼を自分で記録した日に、弁当を重ねない", () => {
   L.applyMenu(s, { [T]: M() }, null, T); assert.equal(autos(s, T), "bbbbp");
   L.chooseBento(s, T, true); assert.equal(s.days[T].sets.l, "bento");
 });
+test("バーコードの検算", () => {
+  for (const c of ["4901234567894", "49123456", "036000291452"]) assert.ok(L.validCode(c), c);
+  for (const c of ["4901234567890", "123", "490123456789a", ""]) assert.ok(!L.validCode(c), c);
+});
+test("成分表示の読み取り結果", () => {
+  const raw = { name: "x", basis: "1袋(80g)当たり", basis_grams: 80, kcal: 400, protein: 8, fat: 20, carbs: 47, sugar: -1, fiber: -1, salt: 1.2, sodium_mg: -1, fiber_estimate: 2 };
+  const a = L.labelFromAI(raw); assert.deepEqual(a.nut, { e: 400, p: 8, f: 20, c: 47, s: 45, b: 2, n: 1.2 }); assert.equal(a.part, true); assert.equal(a.warn, ""); assert.equal(a.g, 80);
+  const b = L.labelFromAI({ ...raw, sugar: 44, salt: -1, sodium_mg: 500, basis_grams: -1 }); near(b.nut.b, 3); near(b.nut.n, 1.27); assert.equal(b.part, false); assert.equal(b.g, undefined);
+  assert.match(L.labelFromAI({ ...raw, fat: -1 }).warn, /脂質/); assert.match(L.labelFromAI({ ...raw, fat: 2 }).warn, /合わない/);
+  assert.equal(L.labelFromAI({ ...raw, kcal: -1 }), null);
+});
 test("登録済みの月", () => {
   const s = fresh({ "2027-01-06": M(), "2026-12-28": M(), "2027-01-04": { off: true } });
   assert.deepEqual(L.menuMonths(s).map(L.monthLabel), ["12月", "1月"]);

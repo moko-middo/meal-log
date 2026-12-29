@@ -197,10 +197,24 @@ export function summarize(state, end, n) {
 }
 
 /* ---- 記録と履歴 ---- */
-export function addEntry(state, date, { meal, name, nut: n, r = 1, est = false }) {
-  getDay(state, date).entries.push({ id: uid(), meal, name, nut: { ...n }, r, ...(est && { est: true }) });
+export function addEntry(state, date, { meal, name, nut: n, r = 1, est = false, g, part }) {
+  const more = { ...(g && { g }), ...(part && { part }) }; // g: 100%のときの重さ、part: 糖質・食物繊維が推定
+  getDay(state, date).entries.push({ id: uid(), meal, name, nut: { ...n }, r, ...(est && { est: true }), ...more });
   const old = Object.hasOwn(state.foods, name) ? state.foods[name] : null;
-  state.foods[name] = { nut: { ...n }, est, count: (old?.count || 0) + 1, last: Date.now() };
+  state.foods[name] = { nut: { ...n }, est, count: (old?.count || 0) + 1, last: Date.now(), ...more };
+}
+
+/* ---- 商品（バーコード → 成分） ---- */
+// JANコードの最後の1桁は検算用。読み違いをここで落とす
+export function validCode(code) {
+  if (!/^(\d{8}|\d{12,13})$/.test(code)) return false;
+  const d = [...code].map(Number), check = d.pop();
+  const sum = d.reverse().reduce((s, x, i) => s + x * (i % 2 ? 1 : 3), 0);
+  return (10 - (sum % 10)) % 10 === check;
+}
+export const getProduct = (state, code) => state.products?.[code] || null;
+export function setProduct(state, code, { name, nut: n, basis = "", g, part }) {
+  (state.products ??= {})[code] = { name, nut: { ...n }, basis, ...(g && { g }), ...(part && { part }) };
 }
 
 /* ---- 献立 ---- */
@@ -283,6 +297,25 @@ export function itemsFromAI(raw, defaultMeal) {
   }).filter((i) => i.name);
 }
 
+// 成分表示の写真から読み取った結果。書いていない値は -1 で届く
+export function labelFromAI(raw) {
+  const v = (k) => toNum(raw?.[k]), e = v("kcal");
+  if (e == null) return null;
+  let c = v("carbs"), s = v("sugar"), b = v("fiber"), part = false;
+  const known = c != null || s != null;
+  if (c == null) c = (s ?? 0) + (b ?? 0);
+  if (b == null && s != null) b = Math.max(0, c - s);
+  if (b == null) { b = Math.min(c, toNum(raw.fiber_estimate, 100) ?? 0); part = c > 0; }
+  if (s == null) s = Math.max(0, c - b);
+  const n = v("salt") ?? (v("sodium_mg") != null ? round((v("sodium_mg") * 2.54) / 1000) : null);
+  const p = v("protein"), f = v("fat"), g = toNum(raw.basis_grams, 5000);
+  const missing = [["たんぱく質", p], ["脂質", f], ["炭水化物", known ? c : null], ["塩分", n]].filter((x) => x[1] == null).map((x) => x[0]);
+  const calc = (p ?? 0) * 4 + (f ?? 0) * 9 + c * 4;
+  const warn = missing.length ? `${missing.join("・")}を読み取れませんでした。表示を見て入れてください。`
+    : Math.abs(calc - e) > Math.max(30, e * 0.25) ? "カロリーと成分が合わないようです。表示と見比べてください。" : "";
+  return { name: text(raw.name, 60), basis: text(raw.basis, 40), g: g || undefined, part, warn, nut: { e, p: p ?? 0, f: f ?? 0, c: round(c), s: round(s), b: round(b), n: n ?? 0 } };
+}
+
 // 使えるモデルから、いちばん新しい Flash-Lite を先頭にして並べる
 export function rankModels(models) {
   const list = (models || [])
@@ -306,6 +339,7 @@ export function checkState(raw) {
   if (!Array.isArray(raw.breakfasts) || !raw.breakfasts.length || !Array.isArray(raw.proteins)) return null;
   if (!raw.breakfasts.every((s) => Array.isArray(s.items) && s.items.every((i) => okNut(i.nut)))) return null;
   if (!raw.proteins.every((p) => okNut(p.nut))) return null;
+  if (raw.products !== undefined && (!obj(raw.products) || !Object.entries(raw.products).every(([k, p]) => /^\d{8,13}$/.test(k) && obj(p) && okNut(p.nut)))) return null;
   for (const [d, day] of Object.entries(raw.days)) {
     if (!isYmd(d) || !obj(day.sets) || !Array.isArray(day.entries)) return null;
     if (!day.entries.every((e) => okNut(e.nut) && MEAL_KEYS.includes(e.meal))) return null;
