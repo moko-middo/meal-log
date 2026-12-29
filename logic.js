@@ -1,11 +1,11 @@
 // 画面に関係しない計算と自動記録のルール
 import { HOLIDAYS } from "./holidays.js";
 
-// reach: 目標を超えたい / strict: 超えたくない / どちらもなし: 超えてもまあいい
+// reach: 目標以上で達成。ほかは目標以内で達成
 export const NUTS = [
   { k: "e", label: "カロリー", unit: "kcal", digits: 0, reach: true },
   { k: "p", label: "たんぱく質", unit: "g", digits: 1, reach: true },
-  { k: "f", label: "脂質", unit: "g", digits: 1, strict: true },
+  { k: "f", label: "脂質", unit: "g", digits: 1 },
   { k: "c", label: "炭水化物", unit: "g", digits: 1 },
   { k: "s", label: "糖質", unit: "g", digits: 1 },
   { k: "b", label: "食物繊維", unit: "g", digits: 1, reach: true },
@@ -67,8 +67,7 @@ export const fmt = (k, v) => v.toFixed([...NUTS, WATER].find((n) => n.k === k).d
 export function level(n, v, g) {
   const a = Number(fmt(n.k, v)), b = Number(fmt(n.k, g));
   if (!(b > 0)) return "";
-  if (n.reach) return a >= b ? "ok" : "";
-  return a > b ? (n.strict ? "over" : "soft") : "";
+  return (n.reach ? a >= b : a <= b) ? "ok" : "ng";
 }
 const round = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 
