@@ -4,6 +4,7 @@ import * as AI from "./ai.js";
 import { suggestDinner, dinnerComment } from "./dinner.js";
 import { reviewDay } from "./review.js";
 import { suggestSwaps } from "./swaps.js";
+import * as R from "./recipes.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -244,7 +245,8 @@ function entrySheet({ mode, en, code, info, warn }) {
     ${en.note ? `<p>${esc(en.note)}</p>` : ""}
     ${mealSelect("en-meal", en.meal)}
     <div class="row"><label>食べた量（%）<input id="en-r" inputmode="decimal" value="${esc(show((en.r ?? 1) * 100))}"></label>${en.g ? `<label>重さ（g・ml）<input id="en-g" inputmode="decimal" value="${esc(show((en.r ?? 1) * en.g))}"></label>` : ""}</div>
-    <div class="chips" style="padding:0">${[25, 50, 75, 100, 150, 200].map((v) => chip("ratio", v, `${v}%`, Math.round((en.r ?? 1) * 100) === v)).join("")}</div>
+    <div class="chips" style="padding:0">${[25, 50, 75, 100, 150, 200].map((v) => chip("ratio", v, en.recipe ? (v < 100 ? { 25: "1/4", 50: "半分", 75: "3/4" }[v] : `${v / 100}人分`) : `${v}%`, Math.round((en.r ?? 1) * 100) === v)).join("")}</div>
+    ${en.rice ? `<label class="check"><input type="checkbox" id="en-rice"> ${R.RICE.name}（${R.RICE.nut.e}kcal）も一緒に記録</label>` : ""}
     <h3>${en.basis ? `${esc(en.basis)}の成分` : `100%${en.g ? `（${show(en.g)}g）` : ""}のときの成分`}</h3>
     ${en.part ? "<p>食物繊維（と糖質）は表示がないため推定です。</p>" : ""}
     ${fields("en", en.nut)}
@@ -259,11 +261,13 @@ function saveEntry() {
   const target = date;
   const nut = readFields("en"), r = pctv / 100;
   if (mode === "new") {
+    const rice = $("en-rice")?.checked;
     const same = L.NUTS.every(({ k }) => Math.abs((en.nut[k] || 0) - nut[k]) < 0.006), part = same && en.part;
     commit(() => {
-      L.addEntry(state, target, { meal, name, nut, r, est: !!en.est, g: en.g, part });
+      L.addEntry(state, target, { meal, name, nut, r, est: !!en.est, g: en.g, part, home: en.home });
+      if (rice) L.addEntry(state, target, { ...R.RICE, meal, home: true });
       if (code) L.setProduct(state, code, { name, nut, basis: en.basis, g: en.g, part });
-    }, `${name} を記録しました`);
+    }, `${name}${rice ? "とご飯" : ""} を記録しました`);
   } else {
     const asDefault = $("en-default")?.checked;
     commit(() => {
@@ -311,6 +315,27 @@ function historySheet() {
   $("hq").addEventListener("input", draw);
   ctx.draw = draw; ctx.tab = "foods";
   draw();
+}
+
+/* ---------- 自分のレシピ ---------- */
+function recipeSheet() {
+  openSheet("レシピから記録", `<label>さがす（料理名・材料）<input id="rq" type="search" autocomplete="off"></label><div class="chips" style="padding:0" id="rtabs"></div><div id="rlist"><p class="empty">レシピを読み込んでいます…</p></div>`);
+  const c = ctx;
+  let failed = false;
+  c.cat = "";
+  c.draw = () => {
+    if (ctx !== c) return; // 読み込み中に別のシートへ移った
+    $("rtabs").innerHTML = ["", ...R.CATS].map((k) => chip("recipe-cat", k, k || "全部", k === c.cat)).join("");
+    if (!c.all) { if (failed) $("rlist").innerHTML = '<p class="empty">レシピを読み込めませんでした。電波のあるところで、もう一度開いてください。</p>'; return; }
+    c.list = R.searchRecipes(c.all, $("rq").value, c.cat);
+    $("rlist").innerHTML = c.list.map((r, i) => `<button type="button" class="item" data-act="recipe-pick" data-id="${i}"><span class="n">${esc(r.name)}${r.stale ? ' <span class="est">目安</span>' : ""}${r.rice ? "<small>ご飯は別</small>" : ""}</span><span class="k">${L.fmt("e", r.nut.e)} kcal</span></button>`).join("") || '<p class="empty">見つかりませんでした。</p>';
+  };
+  $("rq").addEventListener("input", c.draw);
+  c.draw();
+  // 前に読んだものをすぐ出して、新しい一覧が届いたら入れ替える
+  const fresh = fetch(R.RECIPES_URL).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(R.parseRecipes);
+  load("recipes").then((old) => { if (old && !c.all) { c.all = old; c.draw(); } }).catch(() => {});
+  fresh.then((list) => { c.all = list; c.draw(); return save("recipes", list); }).catch(() => { failed = true; c.draw(); });
 }
 
 /* ---------- 話して記録 ---------- */
@@ -634,7 +659,9 @@ const ACT = {
   "r-now": () => { rEnd = null; render(); },
   "r-span": (v) => { span = Number(v); render(); }, "r-metric": (k) => { metric = k; render(); },
   "r-sel": (d) => { sel = sel === d ? null : d; render(); },
-  "add-ai": aiSheet, "add-history": historySheet,
+  "add-ai": aiSheet, "add-history": historySheet, "add-recipe": recipeSheet,
+  "recipe-cat": (k) => { ctx.cat = k; ctx.draw(); },
+  "recipe-pick": (i) => { const x = ctx.list[i]; entrySheet({ mode: "new", en: { name: x.name, meal: defaultMeal(), nut: x.nut, r: 1, est: x.stale, note: [x.note, x.stale ? "分量を変えたあと計算し直していないので、栄養は目安です。" : ""].filter(Boolean).join(" "), basis: "1人分", recipe: true, rice: x.rice, home: true } }); },
   "add-manual": () => entrySheet({ mode: "new", en: { name: "", meal: defaultMeal(), nut: {}, r: 1 } }),
   edit: (id) => { const en = find(id); if (en) entrySheet({ mode: "edit", en }); },
   // 選ばれているボタンをもう一度押すと「なし」

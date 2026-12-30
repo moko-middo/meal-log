@@ -34,7 +34,7 @@ export function suggestSwaps(entries, goals) {
   const out = [];
   if (!over.length) return out;
   for (const en of entries) {
-    if (en.auto) continue; // 決まった朝食・弁当は外食ではない
+    if (en.auto || en.home) continue; // 決まった朝食・弁当と、自分のレシピは外食ではない
     const rule = RULES.find((r) => r.re.test(en.name));
     if (!rule || out.some((o) => o.name === en.name)) continue;
     const v = scaled(en);

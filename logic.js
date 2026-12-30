@@ -230,8 +230,8 @@ export function summarize(state, end, n) {
 }
 
 /* ---- 記録と履歴 ---- */
-export function addEntry(state, date, { meal, name, nut: n, r = 1, est = false, g, part }) {
-  const more = { ...(g && { g }), ...(part && { part }) }; // g: 100%のときの重さ、part: 糖質・食物繊維が推定
+export function addEntry(state, date, { meal, name, nut: n, r = 1, est = false, g, part, home }) {
+  const more = { ...(g && { g }), ...(part && { part }), ...(home && { home }) }; // home: 自分のレシピ、g: 100%のときの重さ、part: 糖質・食物繊維が推定
   getDay(state, date).entries.push({ id: uid(), meal, name, nut: { ...n }, r, ...(est && { est: true }), ...more });
   const old = Object.hasOwn(state.foods, name) ? state.foods[name] : null;
   state.foods[name] = { nut: { ...n }, est, count: (old?.count || 0) + 1, last: Date.now(), ...more };
