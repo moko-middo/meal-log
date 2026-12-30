@@ -3,6 +3,7 @@ import { load, save, saveState } from "./store.js";
 import * as AI from "./ai.js";
 import { suggestDinner, dinnerComment } from "./dinner.js";
 import { reviewDay } from "./review.js";
+import { suggestSwaps } from "./swaps.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -131,7 +132,9 @@ function dayComment(t, w) {
 function reviewHtml(d) {
   const { list, tail } = reviewDay(state.days[d].entries, state.goals, state.rice);
   if (!list.length) return "<p>脂質・炭水化物・糖質・塩分は、どれも目標内でした。</p>";
-  return `<div class="review"><h3>どうすれば超えずに済んだか</h3>${list.map((x) => `<p><b>${x.title}</b>${esc(x.text)}</p>`).join("")}${tail ? `<p>${tail}</p>` : ""}</div>`;
+  const swaps = suggestSwaps(state.days[d].entries, state.goals);
+  const swapHtml = swaps.length ? `<div class="review swaps"><h3>外で食べるなら、こんな選び方も</h3>${swaps.map((s) => `<div><b>${s.hi}</b><p>「${esc(s.name)}」のかわりに、${s.at}なら</p><ul>${s.picks.map((p) => `<li>${p.name}<small>${p.less}</small></li>`).join("")}</ul><p class="tip">${s.tip}</p></div>`).join("")}<p class="tip">数字はおおよその目安です。</p></div>` : "";
+  return `${swapHtml}<div class="review"><h3>どうすれば超えずに済んだか</h3>${list.map((x) => `<p><b>${x.title}</b>${esc(x.text)}</p>`).join("")}${tail ? `<p>${tail}</p>` : ""}</div>`;
 }
 const goalOf = (k) => (k === "w" ? L.waterConf(state).goal : state.goals[k]);
 const cmpRows = (nuts, w) => `<div class="cmp">${(w == null ? L.NUTS : [...L.NUTS, L.WATER]).map((n) => {
