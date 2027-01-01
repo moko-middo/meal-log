@@ -102,7 +102,7 @@ function renderDay() {
   const ym = date.slice(0, 7), months = L.menuMonths(state);
   if (started && !months.includes(ym)) {
     if (meta.menuLaterOn !== today()) h += `<div class="note"><strong>${L.monthLabel(ym)}の弁当の献立を登録してください</strong><span>献立PDFを一度登録すると、載っている月の分は毎日自動で入ります。登録が遅れても、過ぎた日の分はあとから入ります。${cfg ? "" : "初回だけ、読み取りに使うAIのキーの設定があります。"}</span><div class="row"><button type="button" class="btn main" data-act="pick-file">献立PDFを選ぶ</button><button type="button" class="btn" data-act="menu-later">あとで</button></div></div>`;
-  } else if (started && work && !state.menu[date] && !day.sets.l) h += `<div class="note"><span>この日の弁当は、登録した献立に載っていません。食べた場合は「話す」などで入れてください。</span></div>`;
+  } else if (started && work && !state.menu[date] && !day.sets.l) h += `<div class="note"><span>この日の弁当は、登録した献立に載っていません。食べた場合は「AI」などで入れてください。</span></div>`;
   const wc = L.waterConf(state), w = L.waterOf(state, date);
   h += `<section class="water"><div class="wrow"><button type="button" class="wnum" data-act="water-edit" aria-label="水分 ${w}ml。押すと合計を直せます"><b>水分</b><strong>${w}</strong><small>/ ${wc.goal}ml</small></button><button type="button" class="btn" data-act="water-add">＋${wc.step}ml</button></div>
     ${gauge(L.WATER, w, wc.goal)}</section>`;
@@ -194,7 +194,7 @@ function toast(msg, action, fn) {
 }
 const sheet = $("sheet");
 function openSheet(title, html, c = {}) {
-  stopVoice(); stopCamera();
+  stopCamera();
   ctx = c;
   $("sheetTitle").textContent = title;
   $("sheetBody").innerHTML = html;
@@ -203,7 +203,7 @@ function openSheet(title, html, c = {}) {
 }
 const closeSheet = () => sheet.close();
 // close は遅れて届くので、続けて別のシートを開いていたら何もしない
-sheet.addEventListener("close", () => { if (sheet.open) return; stopVoice(); stopCamera(); ctx = {}; });
+sheet.addEventListener("close", () => { if (sheet.open) return; stopCamera(); ctx = {}; });
 sheet.addEventListener("click", (e) => { if (e.target === sheet) closeSheet(); });
 function showErr(msg) {
   let p = $("sheetErr");
@@ -338,38 +338,14 @@ function recipeSheet() {
   fresh.then((list) => { c.all = list; c.draw(); return save("recipes", list); }).catch(() => { failed = true; c.draw(); });
 }
 
-/* ---------- 話して記録 ---------- */
-let rec = null;
-function stopVoice() { const r = rec; rec = null; try { r?.abort(); } catch { /* 停止済み */ } }
-function voice() {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (rec) { rec.stop(); return; }
-  if (!SR) { $("say")?.focus(); showErr("このブラウザでは音声入力を使えません。キーボードのマイクで話してください。"); return; }
-  const btn = $("mic"), box = $("say"), base = box.value.trim() ? box.value.trim() + "、" : "";
-  const r = rec = new SR();
-  r.lang = "ja-JP"; r.interimResults = true; r.continuous = false;
-  r.onresult = (e) => {
-    if (rec !== r) return;
-    // Android では途中結果が積み重なって届くことがあるので、重なりをまとめる
-    let out = "";
-    for (const x of e.results) { const t = x[0].transcript; out = t.startsWith(out) ? t : out + t; }
-    box.value = base + out;
-  };
-  r.onerror = (e) => {
-    if (rec !== r || e.error === "aborted") return;
-    showErr(e.error === "not-allowed" ? "マイクが許可されていません。Chromeのサイト設定でマイクを許可するか、文字で入れてください。" : e.error === "no-speech" ? "声が聞き取れませんでした。もう一度押して話してください。" : "音声入力が使えませんでした。文字で入れてください。");
-  };
-  r.onend = () => { if (rec === r) rec = null; if (btn.isConnected) { btn.classList.remove("listening"); btn.textContent = "続けて話す"; } };
-  if ($("sheetErr")) $("sheetErr").textContent = "";
-  try { r.start(); btn.classList.add("listening"); btn.textContent = "聞いています（押すと終わり）"; } catch { rec = null; }
-}
+/* ---------- AIで記録（文章から推定） ---------- */
+// 音声はキーボードのマイクで入れる。アプリ側でマイクを使うと、聴いている音楽が止まるため
 function aiSheet() {
-  if (!cfg) { keySheet("話して記録するには、AIのキーが必要です。"); return; }
-  openSheet(`${md(date)}に話して記録`, `
+  if (!cfg) { keySheet("AIで記録するには、キーが必要です。"); return; }
+  openSheet(`${md(date)}にAIで記録`, `
     <label>食べたもの<textarea id="say" placeholder="例：昼に親子丼と味噌汁、おやつにバナナ1本"></textarea></label>
-    <button type="button" class="btn" id="mic" data-act="mic">話す</button>
     <button type="button" class="btn main" data-act="estimate">成分を推定する</button>`);
-  voice();
+  $("say").focus(); // すぐ打てるようにキーボードを出す
 }
 // モデルの提供が終わっていたら、一覧を取り直して一度だけやり直す
 async function withModels(fn) {
@@ -382,8 +358,7 @@ async function withModels(fn) {
 }
 async function runEstimate(btn) {
   const text = $("say").value.trim().slice(0, 1000), my = ctx, target = date;
-  if (!text) throw new Error("食べたものを話すか、入力してください。");
-  stopVoice();
+  if (!text) throw new Error("食べたものを入力してください。");
   btn.disabled = true; btn.textContent = "推定しています…";
   try {
     const items = L.itemsFromAI(await withModels((c) => AI.estimate(c, text)), defaultMeal());
@@ -528,7 +503,7 @@ function settingsSheet() {
     <p>${meta.backupAt ? `最後の保存：${new Date(meta.backupAt).toLocaleString("ja-JP", { dateStyle: "medium", timeStyle: "short" })}` : "まだ保存していません。"}　共有メニューで「ドライブ」を選んでください。</p>
     <div class="row"><button type="button" class="btn main" data-act="backup">ドライブに保存</button><button type="button" class="btn" data-act="pick-backup">ファイルから復元</button></div>
     <h3>AI（Gemini）</h3>
-    <p>${cfg ? `設定済みです。使うモデル：${esc(cfg.models[0])}` : "話して記録、献立PDFの読み取りに使います。"}</p>
+    <p>${cfg ? `設定済みです。使うモデル：${esc(cfg.models[0])}` : "「AI」での記録、献立PDFの読み取りに使います。"}</p>
     <button type="button" class="btn" data-act="key">${cfg ? "キーを変える・消す" : "キーを設定する"}</button>
     <h3>プロテインの味</h3>
     <div class="chips" style="padding:0">${state.proteins.map((p) => `<button type="button" class="chip" data-act="protein-edit" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join("")}</div>
@@ -551,7 +526,7 @@ function keySheet(msg) {
   openSheet("AIのキー", `${msg ? `<p>${esc(msg)}</p>` : ""}
     <ol><li><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> を開いてログインする</li><li>「APIキーを作成」を押し、<b>新しいプロジェクト</b>を作って選ぶ（ほかのアプリと無料枠を分けるため）</li><li>できたキーをコピーして、下に貼る</li></ol>
     <label>APIキー<input id="key" type="password" autocomplete="off" spellcheck="false"></label>
-    <p>キーはこの端末の中だけに保存し、バックアップには入れません。無料枠では、話した内容や献立PDFがGoogleの改善に使われることがあります。</p>
+    <p>キーはこの端末の中だけに保存し、バックアップには入れません。無料枠では、入力した内容や献立PDFがGoogleの改善に使われることがあります。</p>
     <div class="sticky">${cfg ? '<button type="button" class="btn danger" data-act="key-delete">キーを消す</button>' : ""}<button type="button" class="btn main" data-act="key-save">確認して保存</button></div>`);
 }
 async function saveKey(btn) {
@@ -699,7 +674,7 @@ const ACT = {
   "label-retry": () => readLabel(ctx.jpeg, { code: ctx.code, protein: ctx.protein }),
   "label-manual": () => entrySheet({ mode: "new", code: ctx.code, en: { name: "", meal: defaultMeal(), nut: {}, r: 1 } }),
   "protein-photo": () => labelSheet({ protein: true, msg: "プロテインの袋の栄養成分表示を撮ってください。" }),
-  mic: voice, estimate: (_, b) => runEstimate(b),
+  estimate: (_, b) => runEstimate(b),
   "draft-remove": (i) => $(`dr${i}`).remove(), "draft-save": saveDraft,
   "protein-new": () => proteinSheet(), "protein-edit": (id) => proteinSheet(state.proteins.find((p) => p.id === id)),
   "protein-save": saveProtein,

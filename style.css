@@ -147,7 +147,6 @@ textarea { min-height: 110px; resize: vertical; }
 .cam::after { content: ""; position: absolute; inset: 28% 10%; border: 2px solid #fdfcfa; border-radius: 12px; opacity: .85; pointer-events: none; }
 .cam.label::after { inset: 6%; }
 ol { margin: 0; padding-left: 22px; font-size: 15px; } a { color: inherit; }
-.listening { background: var(--over-soft) !important; color: var(--over) !important; border-color: var(--over-soft) !important; }
 
 #toast { position: fixed; left: 16px; right: 16px; bottom: calc(126px + env(safe-area-inset-bottom)); margin: auto; max-width: 480px; background: light-dark(#5a564e, #3b3833); color: #fdfcfa; border-radius: 14px; padding: 6px 8px 6px 16px; display: none; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; }
 #toast.on { display: flex; }
